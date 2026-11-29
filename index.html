@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תמונות לרינה</title>
+<style>
+  :root { --bg:#f6f1ea; --card:#fff; --ink:#2b2623; --muted:#7a6f66; --accent:#c8693e; --ok:#3f7d4e; --line:#e6ddd3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1a18; --card:#2a2623; --ink:#f3ece5; --muted:#b3a79c; --line:#3b3531; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  input[type=text] { width:100%; font-size:20px; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  button, .pick { display:block; width:100%; font-size:20px; font-weight:600; padding:16px; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; text-align:center; margin-top:12px; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .msg { margin-top: 12px; min-height: 1.5em; }
+  .ok { color: var(--ok); } .err { color: #c0392b; }
+  .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid figure { margin:0; position:relative; }
+  .grid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; display:block; }
+  .grid button { position:absolute; top:4px; left:4px; width:auto; margin:0; padding:2px 10px; font-size:14px; background:rgba(0,0,0,.6); }
+  .grid figcaption { font-size:13px; color:var(--muted); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>תמונות לרינה</h1>
+  <p class="sub">תמונות שמעלים כאן מופיעות על הטאבלט תוך כמה דקות.</p>
+
+  <section class="card" id="login">
+    <label for="code">קוד המשפחה</label>
+    <input id="code" type="text" autocomplete="off" autocapitalize="characters" inputmode="latin" placeholder="למשל 3FA9C21B">
+    <label for="name" style="margin-top:12px">השם שלך</label>
+    <input id="name" type="text" autocomplete="given-name" placeholder="למשל אורנה">
+    <button id="enter">כניסה</button>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card">
+      <input id="files" type="file" accept="image/*" multiple hidden>
+      <label class="pick" for="files">בחירת תמונות</label>
+      <div class="msg" id="upMsg"></div>
+    </div>
+    <div class="card">
+      <label>תמונות אחרונות</label>
+      <div class="grid" id="recent"></div>
+      <button class="secondary" id="logout">יציאה</button>
+    </div>
+  </section>
+</main>
+<script>
+const API = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/rina-photos";
+const $ = (id) => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let code = store.get("rina-code"), name = store.get("rina-name");
+
+async function call(body) {
+  const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", "x-rina-family": code }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("http_" + r.status));
+  return j;
+}
+
+async function enter() {
+  code = $("code").value.trim().toUpperCase(); name = $("name").value.trim();
+  $("loginMsg").textContent = "בודק…"; $("loginMsg").className = "msg";
+  try {
+    await call({ mode: "check" });
+    store.set("rina-code", code); store.set("rina-name", name);
+    show();
+  } catch (e) {
+    $("loginMsg").textContent = e.message === "wrong_code" ? "הקוד לא נכון. בדקו אותו מול מי ששלח לכם." : "אין חיבור כרגע. נסו שוב.";
+    $("loginMsg").className = "msg err";
+  }
+}
+
+function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); }
+
+// Resize on the phone (long side 1920px, JPEG) so uploads are small and EXIF (incl. location) is dropped.
+async function prepare(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  // "Looks like" fingerprint (dHash): 9x8 greyscale, compare neighbours.
+  const s = document.createElement("canvas"); s.width = 9; s.height = 8;
+  const sx = s.getContext("2d"); sx.drawImage(bmp, 0, 0, 9, 8);
+  const px = sx.getImageData(0, 0, 9, 8).data;
+  const grey = (x, y) => { const i = (y * 9 + x) * 4; return px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114; };
+  let bits = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += grey(x, y) > grey(x + 1, y) ? "1" : "0";
+  let dhash = "";
+  for (let i = 0; i < 64; i += 4) dhash += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+  const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.readAsDataURL(blob); });
+  return { image: b64, dhash };
+}
+
+async function upload(files) {
+  let added = 0, dup = 0, failed = 0;
+  for (let i = 0; i < files.length; i++) {
+    $("upMsg").className = "msg"; $("upMsg").textContent = `מעלה ${i + 1} מתוך ${files.length}…`;
+    try {
+      const p = await prepare(files[i]);
+      const r = await call({ mode: "upload", image: p.image, dhash: p.dhash, from: name });
+      if (r.duplicate) dup++; else added++;
+    } catch { failed++; }
+  }
+  const parts = [];
+  if (added) parts.push(added === 1 ? "תמונה אחת נוספה" : `${added} תמונות נוספו`);
+  if (dup) parts.push(dup === 1 ? "אחת כבר הייתה, לא הוספתי שוב" : `${dup} כבר היו, לא הוספתי שוב`);
+  if (failed) parts.push(failed === 1 ? "אחת לא עלתה" : `${failed} לא עלו`);
+  $("upMsg").textContent = parts.join(". ") + ".";
+  $("upMsg").className = "msg " + (failed ? "err" : "ok");
+  $("files").value = "";
+  loadRecent();
+}
+
+async function loadRecent() {
+  try {
+    const { photos } = await call({ mode: "recent" });
+    const g = $("recent"); g.innerHTML = "";
+    photos.forEach((p) => {
+      const f = document.createElement("figure");
+      const img = document.createElement("img"); img.src = p.url; img.loading = "lazy"; img.alt = "";
+      const b = document.createElement("button"); b.textContent = "הסרה";
+      b.onclick = async () => { if (confirm("להסיר את התמונה מהטאבלט?")) { await call({ mode: "remove", id: p.id }).catch(() => {}); loadRecent(); } };
+      const cap = document.createElement("figcaption"); cap.textContent = p.from || "";
+      f.append(img, b, cap); g.append(f);
+    });
+    if (!photos.length) g.innerHTML = '<p class="sub" style="grid-column:1/-1">עוד אין תמונות.</p>';
+  } catch {}
+}
+
+$("enter").onclick = enter;
+$("files").onchange = (e) => upload([...e.target.files]);
+$("logout").onclick = () => { store.set("rina-code", ""); location.reload(); };
+$("code").value = code; $("name").value = name;
+if (code) call({ mode: "check" }).then(show).catch(() => {});
+</script>
+</body>
+</html>
