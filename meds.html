@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>התרופות של רינה</title>
+<style>
+  :root { --bg:#f6f1ea; --card:#fff; --ink:#2b2623; --muted:#7a6f66; --accent:#c8693e; --ok:#3f7d4e; --line:#e6ddd3; --warn:#9a5b00; --warnbg:#fff4e0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1a18; --card:#2a2623; --ink:#f3ece5; --muted:#b3a79c; --line:#3b3531; --warnbg:#3a2e1c; --warn:#f0b866; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 0 0 10px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  input[type=text] { width:100%; font-size:18px; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  button, .pick { display:block; width:100%; font-size:19px; font-weight:600; padding:14px; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; text-align:center; margin-top:12px; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button.small { display:inline-block; width:auto; font-size:15px; padding:6px 12px; margin:0; }
+  .msg { margin-top: 10px; min-height: 1.5em; }
+  .ok { color: var(--ok); } .err { color: #c0392b; }
+  .med { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; display:grid; gap:8px; }
+  .row2 { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:8px; }
+  .med small { color: var(--muted); font-size: 14px; }
+  .show { border-bottom:1px solid var(--line); padding:10px 0; }
+  .show:last-child { border-bottom:0; }
+  .show b { display:block; }
+  .show span { color: var(--muted); font-size: 15px; }
+  .find { background: var(--warnbg); color: var(--ink); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+  .find b { color: var(--warn); }
+  .log { font-size: 15px; }
+  .log td { padding: 4px 6px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>התרופות של רינה</h1>
+  <p class="sub">רינה מזכירה לקחת את התרופות בשעות שנקבעו כאן. <a href="./">לדף התמונות</a></p>
+
+  <section class="card" id="login">
+    <label for="code">קוד המשפחה</label>
+    <input id="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="למשל 3FA9C21B">
+    <label for="name" style="margin-top:12px">השם שלך</label>
+    <input id="name" type="text" autocomplete="given-name" placeholder="למשל אורנה">
+    <button id="enter">כניסה</button>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card" id="nowCard">
+      <h2>הרשימה הנוכחית</h2>
+      <div id="now"></div>
+      <div id="findings"></div>
+      <button class="secondary" id="editBtn">עריכת הרשימה</button>
+    </div>
+
+    <div class="card" id="editCard" hidden>
+      <h2>רשימה חדשה או עריכה</h2>
+      <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+      <label class="pick" for="photo">צילום רשימת התרופות מקופת החולים</label>
+      <div class="msg" id="readMsg"></div>
+      <p class="sub" style="margin:8px 0">בדקו כל שורה מול הרשימה המקורית. שעות: למשל 08:00, 20:00. שעה ריקה = בלי תזכורת.</p>
+      <div id="rows"></div>
+      <button class="secondary small" id="addRow">+ תרופה</button>
+      <button id="save">בדקתי, לשמור</button>
+      <div class="msg" id="saveMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>השבוע האחרון</h2>
+      <div id="log" class="log"></div>
+    </div>
+    <button class="secondary" id="logout">יציאה</button>
+  </section>
+</main>
+<script>
+{
+const API = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let code = store.get("rina-code"), name = store.get("rina-name");
+
+async function call(fn, body) {
+  const r = await fetch(API + fn, { method: "POST", headers: { "content-type": "application/json", "x-rina-family": code }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("http_" + r.status));
+  return j;
+}
+
+async function enter() {
+  code = $("code").value.trim().toUpperCase(); name = $("name").value.trim();
+  $("loginMsg").textContent = "בודק…"; $("loginMsg").className = "msg";
+  try {
+    await call("rina-photos", { mode: "check" });
+    store.set("rina-code", code); store.set("rina-name", name);
+    show();
+  } catch (e) {
+    $("loginMsg").textContent = e.message === "wrong_code" ? "הקוד לא נכון." : "אין חיבור כרגע. נסו שוב.";
+    $("loginMsg").className = "msg err";
+  }
+}
+
+function show() { $("login").hidden = true; $("app").hidden = false; load(); }
+
+let current = [];
+async function load() {
+  try {
+    const r = await call("rina-meds", { mode: "get" });
+    current = r.meds || [];
+    $("now").innerHTML = current.length ? current.map((m) =>
+      `<div class="show"><b>${esc(m.name)}</b><span>${esc(m.dose)} · ${esc((m.times || []).join(", ") || "בלי שעה קבועה")}${m.with_food ? " · " + esc(m.with_food) : ""}</span>${m.purpose ? `<br><span>${esc(m.purpose)}</span>` : ""}</div>`).join("")
+      : '<p class="sub">עוד אין רשימה. צלמו את רשימת התרופות מקופת החולים.</p>';
+    const f = r.findings || [];
+    $("findings").innerHTML = f.length
+      ? '<h2 style="margin-top:14px">כדאי לשאול את הרופא</h2>' + f.map((x) => `<div class="find"><b>${esc((x.meds || []).join(" + "))}</b><br>${esc(x.note)}</div>`).join("") +
+        '<p class="sub" style="font-size:14px">בדיקה אוטומטית לפי מידע כללי על התרופות. היא לא מחליפה רופא או רוקח, ואין לשנות טיפול בלי להתייעץ.</p>'
+      : (current.length ? '<p class="sub" style="margin-top:10px">בבדיקת השילובים לא נמצא משהו מיוחד.</p>' : "");
+    const log = r.log || [];
+    $("log").innerHTML = log.length ? "<table>" + log.map((l) => {
+      const d = new Date(l.at);
+      return `<tr><td>${d.toLocaleDateString("he-IL", { weekday: "short", day: "numeric", month: "numeric" })}</td><td>${esc(l.slot)}</td><td>${l.status === "taken" ? '<span class="ok">לקחה</span>' : '<span class="err">לא אישרה</span>'}</td></tr>`;
+    }).join("") + "</table>" : '<p class="sub">עוד אין תזכורות.</p>';
+    if (!current.length) openEdit([]);
+  } catch (e) { $("now").innerHTML = '<p class="err">לא הצלחתי לטעון. נסו שוב.</p>'; }
+}
+
+function rowHtml(m, i) {
+  return `<div class="med" data-i="${i}">
+    <input type="text" class="f-name" placeholder="שם התרופה והחוזק" value="${esc(m.name)}">
+    <div class="row2"><input type="text" class="f-dose" placeholder="כמה (למשל 1 כדור)" value="${esc(m.dose)}">
+    <input type="text" class="f-times" placeholder="שעות: 08:00, 20:00" value="${esc((m.times || []).join(", "))}"></div>
+    <div class="row2"><input type="text" class="f-food" placeholder="לפני/עם האוכל" value="${esc(m.with_food)}">
+    <button class="secondary small f-del" type="button">מחיקה</button></div>
+  </div>`;
+}
+function openEdit(meds) {
+  $("editCard").hidden = false;
+  $("rows").innerHTML = meds.map(rowHtml).join("");
+}
+function readRows() {
+  return [...document.querySelectorAll("#rows .med")].map((el) => ({
+    name: el.querySelector(".f-name").value.trim(),
+    dose: el.querySelector(".f-dose").value.trim(),
+    times: el.querySelector(".f-times").value.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean).map((t) => /^\d:\d\d$/.test(t) ? "0" + t : t),
+    with_food: el.querySelector(".f-food").value.trim(),
+    purpose: "",
+  })).filter((m) => m.name);
+}
+
+async function readPhoto(file) {
+  $("readMsg").className = "msg"; $("readMsg").textContent = "קורא את הרשימה… (עד דקה)";
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+    const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.readAsDataURL(blob); });
+    const r = await call("rina-meds", { mode: "read", image: b64 });
+    openEdit(r.meds || []);
+    $("readMsg").className = "msg ok";
+    $("readMsg").textContent = r.meds?.length ? `זיהיתי ${r.meds.length} תרופות. בדקו כל שורה לפני השמירה.` : "לא הצלחתי לקרוא. נסו צילום ישר וחד יותר, או הקלידו.";
+  } catch { $("readMsg").className = "msg err"; $("readMsg").textContent = "הקריאה נכשלה. נסו שוב."; }
+  $("photo").value = "";
+}
+
+async function save() {
+  const meds = readRows();
+  const bad = meds.find((m) => m.times.some((t) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)));
+  if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = `שעה לא תקינה אצל ${bad.name}. כתבו למשל 08:00.`; return; }
+  $("saveMsg").className = "msg"; $("saveMsg").textContent = "שומר ובודק שילובים…";
+  try {
+    await call("rina-meds", { mode: "save", meds, from: name });
+    $("saveMsg").className = "msg ok"; $("saveMsg").textContent = "נשמר. הטאבלט יקבל את הרשימה תוך כמה דקות.";
+    $("editCard").hidden = true; load();
+  } catch { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "השמירה נכשלה. נסו שוב."; }
+}
+
+$("enter").onclick = enter;
+$("editBtn").onclick = () => openEdit(current.length ? current : []);
+$("addRow").onclick = () => $("rows").insertAdjacentHTML("beforeend", rowHtml({ name: "", dose: "", times: [], with_food: "" }, Date.now()));
+$("rows").onclick = (e) => { if (e.target.classList.contains("f-del")) e.target.closest(".med").remove(); };
+$("photo").onchange = (e) => { if (e.target.files[0]) readPhoto(e.target.files[0]); };
+$("save").onclick = save;
+$("logout").onclick = () => { store.set("rina-code", ""); location.reload(); };
+$("code").value = code; $("name").value = name;
+if (code) call("rina-photos", { mode: "check" }).then(show).catch(() => {});
+}
+</script>
+</body>
+</html>
