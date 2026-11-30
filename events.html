@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>אירועים מיוחדים של רינה</title>
+<title>תוכן אישי של רינה</title>
 <style>
   :root { --bg:#f6f1ea; --card:#fff; --ink:#2b2623; --muted:#6f645b; --accent:#c8693e; --ok:#3f7d4e; --line:#e6ddd3; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1a18; --card:#2a2623; --ink:#f3ece5; --muted:#b3a79c; --line:#3b3531; } }
@@ -34,8 +34,8 @@
 </head>
 <body>
 <main>
-  <h1>אירועים מיוחדים</h1>
-  <p class="sub">מוזיקה בזמנים מיוחדים: לפני חגים, לפני שבת וביום הולדת. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
+  <h1>תוכן אישי</h1>
+  <p class="sub">תוכנית קבועה בשבוע, ומוזיקה לפני חגים, לפני שבת וביום הולדת. אפשר לשנות גם בטאבלט, בהגדרות משפחה. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
 
   <section class="card" id="login">
     <label for="code">קוד המשפחה</label>
@@ -45,6 +45,12 @@
   </section>
 
   <section id="app" hidden>
+    <div class="card">
+      <h2>תוכנית קבועה בשבוע</h2>
+      <p class="sub">למשל: ראשון ורביעי ב־20:00 קונצרט קלאסי, שני וחמישי פודקאסט על אקטואליה, שלישי הרצאה בהיסטוריה.</p>
+      <div id="weekly"></div>
+      <button class="secondary small" id="addWk" type="button">+ תוכן קבוע</button>
+    </div>
     <div class="card">
       <h2>חגים</h2>
       <p class="sub">כל יום, מכמה ימים לפני החג ועד סופו.</p>
@@ -98,6 +104,18 @@ async function enter() {
 
 function fmtDate(d) { try { return new Date(d + "T12:00:00").toLocaleDateString("he-IL", { day: "numeric", month: "long" }); } catch { return d; } }
 
+const DAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+function wkRow(w) {
+  const on = String(w.weekdays || "").split(",");
+  return `<div class="row wk">
+    <div class="line"><input type="checkbox" class="w-on" ${w.enabled !== false ? "checked" : ""}> <input type="text" class="w-name" placeholder="מה זה (למשל קונצרט קלאסי)" value="${esc(w.name)}" style="flex:1"></div>
+    <div class="line">${DAYS.map((d, i) => `<label style="font-weight:400"><input type="checkbox" class="w-day" value="${i}" ${on.includes(String(i)) ? "checked" : ""}> ${d}</label>`).join("")}</div>
+    <div class="line"><span>בשעה</span> <input type="time" class="w-time" value="${esc(w.at_time || "20:00")}"> <span>למשך</span> <input type="number" class="w-min" min="5" max="120" value="${esc(w.minutes || 60)}"> <span>דק׳</span></div>
+    <div class="line"><span>מה לנגן:</span> <input type="text" class="w-q" placeholder="למשל קונצרט פסנתר שופן" value="${esc(w.query)}" style="flex:1"></div>
+    <div class="line"><label style="font-weight:400"><input type="checkbox" class="w-fresh" ${w.fresh ? "checked" : ""}> רק תוכן חדש מהשבוע האחרון (לחדשות ואקטואליה)</label> <button class="secondary small w-del" type="button">מחיקה</button></div>
+  </div>`;
+}
+
 function bdRow(b) {
   const day = b.day ? `2000-${b.day}` : "";
   return `<div class="row bd">
@@ -122,11 +140,18 @@ async function load() {
   }).join("");
   const sh = ev.find((x) => x.kind === "shabbat");
   $("sh-on").checked = !!(sh && sh.enabled); $("sh-min").value = sh ? sh.minutes : 30; $("sh-q").value = sh ? sh.query : "שירי שבת";
+  $("weekly").innerHTML = ev.filter((x) => x.kind === "weekly").map(wkRow).join("");
   $("birthdays").innerHTML = ev.filter((x) => x.kind === "birthday").map(bdRow).join("");
 }
 
 function collect() {
   const out = [];
+  document.querySelectorAll(".wk").forEach((el) => out.push({
+    kind: "weekly", enabled: el.querySelector(".w-on").checked, name: el.querySelector(".w-name").value.trim(),
+    weekdays: [...el.querySelectorAll(".w-day:checked")].map((c) => c.value).join(","),
+    at_time: el.querySelector(".w-time").value, minutes: +el.querySelector(".w-min").value,
+    query: el.querySelector(".w-q").value.trim(), fresh: el.querySelector(".w-fresh").checked,
+  }));
   document.querySelectorAll(".hol").forEach((el) => out.push({
     kind: "holiday", holiday: el.dataset.key, enabled: el.querySelector(".h-on").checked,
     days_before: +el.querySelector(".h-days").value, at_time: el.querySelector(".h-time").value,
@@ -144,6 +169,7 @@ function collect() {
 
 async function save() {
   const ev = collect();
+  if (ev.find((e) => e.kind === "weekly" && (!e.name || !e.weekdays || !e.query))) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "בכל תוכן קבוע צריך שם, ימים ומה לנגן."; return; }
   const bad = ev.find((e) => e.kind === "birthday" && (!e.name || !e.day));
   if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "בכל יום הולדת צריך שם ותאריך."; return; }
   $("saveMsg").className = "msg"; $("saveMsg").textContent = "שומר…";
@@ -154,6 +180,8 @@ async function save() {
 $("enter").onclick = enter;
 $("save").onclick = save;
 $("addBd").onclick = () => $("birthdays").insertAdjacentHTML("beforeend", bdRow({}));
+$("addWk").onclick = () => $("weekly").insertAdjacentHTML("beforeend", wkRow({}));
+$("weekly").onclick = (e) => { if (e.target.classList.contains("w-del")) e.target.closest(".wk").remove(); };
 $("birthdays").onclick = (e) => { if (e.target.classList.contains("b-del")) e.target.closest(".bd").remove(); };
 $("code").value = code;
 if (code) load().catch(() => {});
