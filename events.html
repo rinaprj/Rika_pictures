@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אירועים מיוחדים של רינה</title>
+<style>
+  :root { --bg:#f6f1ea; --card:#fff; --ink:#2b2623; --muted:#6f645b; --accent:#c8693e; --ok:#3f7d4e; --line:#e6ddd3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1a18; --card:#2a2623; --ink:#f3ece5; --muted:#b3a79c; --line:#3b3531; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 16px; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  label { font-weight:600; }
+  input[type=text], input[type=time], input[type=number], input[type=date] { font-size:17px; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  input[type=number] { width: 4.5em; }
+  input[type=text] { width: 100%; }
+  button { display:block; width:100%; font-size:19px; font-weight:600; padding:14px; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; margin-top:12px; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button.small { display:inline-block; width:auto; font-size:15px; padding:6px 12px; margin:0; }
+  .row { border-top:1px solid var(--line); padding:12px 0; display:grid; gap:8px; }
+  .row:first-of-type { border-top:0; }
+  .line { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; font-size:16px; }
+  .when { color: var(--muted); font-size: 15px; }
+  .msg { margin-top: 10px; min-height: 1.5em; }
+  .ok { color: var(--ok); } .err { color: #c0392b; }
+  input[type=checkbox] { width: 22px; height: 22px; vertical-align: middle; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>אירועים מיוחדים</h1>
+  <p class="sub">מוזיקה בזמנים מיוחדים: לפני חגים, לפני שבת וביום הולדת. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
+
+  <section class="card" id="login">
+    <label for="code">קוד המשפחה</label>
+    <input id="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="למשל 3FA9C21B">
+    <button id="enter">כניסה</button>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card">
+      <h2>חגים</h2>
+      <p class="sub">כל יום, מכמה ימים לפני החג ועד סופו.</p>
+      <div id="holidays"></div>
+    </div>
+    <div class="card">
+      <h2>שבת</h2>
+      <div class="row">
+        <div class="line"><input type="checkbox" id="sh-on"> <label for="sh-on">שירי שבת לפני כניסת השבת</label></div>
+        <div class="line"><span>להתחיל</span> <input type="number" id="sh-min" min="5" max="120" value="30"> <span>דקות לפני הדלקת הנרות, ולהפסיק בהדלקה</span></div>
+        <div class="line"><span>מה לנגן:</span> <input type="text" id="sh-q" value="שירי שבת" style="flex:1"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>ימי הולדת</h2>
+      <div id="birthdays"></div>
+      <button class="secondary small" id="addBd" type="button">+ יום הולדת</button>
+    </div>
+    <button id="save">שמירה</button>
+    <div class="msg" id="saveMsg"></div>
+  </section>
+</main>
+<script>
+{
+const API = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/rina-events";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let code = store.get("rina-code");
+
+const HOLIDAYS = [
+  ["rosh_hashana", "ראש השנה", "שירי ראש השנה"], ["sukkot", "סוכות", "שירי סוכות"], ["hanukkah", "חנוכה", "שירי חנוכה"],
+  ["tu_bishvat", "ט״ו בשבט", "שירי ט״ו בשבט"], ["purim", "פורים", "שירי פורים"], ["pesach", "פסח", "שירי פסח"],
+  ["independence", "יום העצמאות", "שירי ארץ ישראל"], ["shavuot", "שבועות", "שירי שבועות"],
+];
+
+async function call(body) {
+  const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", "x-rina-family": code }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("http_" + r.status));
+  return j;
+}
+
+async function enter() {
+  code = $("code").value.trim().toUpperCase();
+  $("loginMsg").textContent = "בודק…"; $("loginMsg").className = "msg";
+  try { await load(); store.set("rina-code", code); }
+  catch (e) { $("loginMsg").textContent = e.message === "wrong_code" ? "הקוד לא נכון." : "אין חיבור כרגע. נסו שוב."; $("loginMsg").className = "msg err"; }
+}
+
+function fmtDate(d) { try { return new Date(d + "T12:00:00").toLocaleDateString("he-IL", { day: "numeric", month: "long" }); } catch { return d; } }
+
+function bdRow(b) {
+  const day = b.day ? `2000-${b.day}` : "";
+  return `<div class="row bd">
+    <div class="line"><input type="checkbox" class="b-on" ${b.enabled !== false ? "checked" : ""}> <input type="text" class="b-name" placeholder="של מי (למשל ריקה)" value="${esc(b.name)}" style="flex:1"></div>
+    <div class="line"><span>תאריך</span> <input type="date" class="b-day" value="${esc(day)}"> <span>בשעה</span> <input type="time" class="b-time" value="${esc(b.at_time || "09:00")}"> <span>למשך</span> <input type="number" class="b-min" min="5" max="120" value="${esc(b.minutes || 15)}"> <span>דק׳</span></div>
+    <div class="line"><span>מה לנגן:</span> <input type="text" class="b-q" value="${esc(b.query || "שירי יום הולדת")}" style="flex:1"> <button class="secondary small b-del" type="button">מחיקה</button></div>
+  </div>`;
+}
+
+async function load() {
+  const r = await call({ mode: "get" });
+  $("login").hidden = true; $("app").hidden = false;
+  const ev = r.events || [];
+  const dates = Object.fromEntries((r.holidays || []).map((h) => [h.key, h.date]));
+  $("holidays").innerHTML = HOLIDAYS.map(([key, he, q]) => {
+    const e = ev.find((x) => x.kind === "holiday" && x.holiday === key) || { enabled: false, days_before: 7, at_time: "11:00", minutes: 15, query: q };
+    return `<div class="row hol" data-key="${key}">
+      <div class="line"><input type="checkbox" class="h-on" id="h-${key}" ${e.enabled ? "checked" : ""}> <label for="h-${key}">${he}</label> <span class="when">${dates[key] ? "· " + fmtDate(dates[key]) : ""}</span></div>
+      <div class="line"><input type="number" class="h-days" min="0" max="30" value="${esc(e.days_before)}"> <span>ימים לפני, בשעה</span> <input type="time" class="h-time" value="${esc(e.at_time)}"> <span>למשך</span> <input type="number" class="h-min" min="5" max="120" value="${esc(e.minutes)}"> <span>דק׳</span></div>
+      <div class="line"><span>מה לנגן:</span> <input type="text" class="h-q" value="${esc(e.query)}" style="flex:1"></div>
+    </div>`;
+  }).join("");
+  const sh = ev.find((x) => x.kind === "shabbat");
+  $("sh-on").checked = !!(sh && sh.enabled); $("sh-min").value = sh ? sh.minutes : 30; $("sh-q").value = sh ? sh.query : "שירי שבת";
+  $("birthdays").innerHTML = ev.filter((x) => x.kind === "birthday").map(bdRow).join("");
+}
+
+function collect() {
+  const out = [];
+  document.querySelectorAll(".hol").forEach((el) => out.push({
+    kind: "holiday", holiday: el.dataset.key, enabled: el.querySelector(".h-on").checked,
+    days_before: +el.querySelector(".h-days").value, at_time: el.querySelector(".h-time").value,
+    minutes: +el.querySelector(".h-min").value, query: el.querySelector(".h-q").value.trim(),
+  }));
+  out.push({ kind: "shabbat", enabled: $("sh-on").checked, minutes: +$("sh-min").value, query: $("sh-q").value.trim() });
+  document.querySelectorAll(".bd").forEach((el) => {
+    const d = el.querySelector(".b-day").value;
+    out.push({ kind: "birthday", enabled: el.querySelector(".b-on").checked, name: el.querySelector(".b-name").value.trim(),
+      day: d ? d.slice(5) : "", at_time: el.querySelector(".b-time").value, minutes: +el.querySelector(".b-min").value,
+      query: el.querySelector(".b-q").value.trim() });
+  });
+  return out;
+}
+
+async function save() {
+  const ev = collect();
+  const bad = ev.find((e) => e.kind === "birthday" && (!e.name || !e.day));
+  if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "בכל יום הולדת צריך שם ותאריך."; return; }
+  $("saveMsg").className = "msg"; $("saveMsg").textContent = "שומר…";
+  try { await call({ mode: "save", events: ev }); $("saveMsg").className = "msg ok"; $("saveMsg").textContent = "נשמר. הטאבלט יקבל את השינוי תוך כמה דקות."; await load(); }
+  catch { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "השמירה נכשלה. נסו שוב."; }
+}
+
+$("enter").onclick = enter;
+$("save").onclick = save;
+$("addBd").onclick = () => $("birthdays").insertAdjacentHTML("beforeend", bdRow({}));
+$("birthdays").onclick = (e) => { if (e.target.classList.contains("b-del")) e.target.closest(".bd").remove(); };
+$("code").value = code;
+if (code) load().catch(() => {});
+}
+</script>
+</body>
+</html>
