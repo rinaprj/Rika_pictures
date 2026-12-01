@@ -39,7 +39,8 @@
 
   <section class="card" id="login">
     <label for="code">קוד המשפחה</label>
-    <input id="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="למשל 3FA9C21B">
+    <input type="text" autocomplete="username" value="Rina family" style="display:none" aria-hidden="true" tabindex="-1">
+    <input id="code" type="password" autocomplete="current-password" autocapitalize="characters" placeholder="למשל 3FA9C21B">
     <button id="enter">כניסה</button>
     <div class="msg" id="loginMsg"></div>
   </section>
@@ -81,6 +82,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<
 const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
                 set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let code = store.get("rina-code");
+// A personal link (…#k=CODE) logs in by itself; the code then stays in this browser.
+{ const m = location.hash.match(/k=([^&]+)/); if (m) { code = decodeURIComponent(m[1]).trim().toUpperCase(); store.set("rina-code", code); history.replaceState(null, "", location.pathname); } }
 
 const HOLIDAYS = [
   ["rosh_hashana", "ראש השנה", "שירי ראש השנה"], ["sukkot", "סוכות", "שירי סוכות"], ["hanukkah", "חנוכה", "שירי חנוכה"],

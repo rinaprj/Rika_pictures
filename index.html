@@ -34,7 +34,8 @@
 
   <section class="card" id="login">
     <label for="code">קוד המשפחה</label>
-    <input id="code" type="text" autocomplete="off" autocapitalize="characters" inputmode="latin" placeholder="למשל 3FA9C21B">
+    <input type="text" autocomplete="username" value="Rina family" style="display:none" aria-hidden="true" tabindex="-1">
+    <input id="code" type="password" autocomplete="current-password" autocapitalize="characters" inputmode="latin" placeholder="למשל 3FA9C21B">
     <label for="name" style="margin-top:12px">השם שלך</label>
     <input id="name" type="text" autocomplete="given-name" placeholder="למשל אורנה">
     <button id="enter">כניסה</button>
@@ -48,8 +49,17 @@
       <div class="msg" id="upMsg"></div>
     </div>
     <div class="card">
-      <label>תמונות אחרונות</label>
+      <label id="allTitle">כל התמונות בטאבלט</label>
       <div class="grid" id="recent"></div>
+    </div>
+    <div class="card">
+      <label>הקוד והקישור</label>
+      <p class="sub" style="margin:4px 0 8px">קישור אישי שנכנס לבד, בלי להקליד קוד. שמרו אותו במועדפים (הוא כולל את הקוד, אל תשלחו אותו לזרים).</p>
+      <button class="secondary" id="copyLink" type="button">העתקת הקישור האישי</button>
+      <label for="newCode" style="margin-top:16px">קוד חדש לבחירתכם</label>
+      <input id="newCode" type="text" autocomplete="new-password" autocapitalize="characters" placeholder="לפחות 6 אותיות או ספרות">
+      <button class="secondary" id="setCode" type="button">החלפת הקוד</button>
+      <div class="msg" id="codeMsg"></div>
       <button class="secondary" id="logout">יציאה</button>
     </div>
   </section>
@@ -60,6 +70,8 @@ const $ = (id) => document.getElementById(id);
 const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
                 set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let code = store.get("rina-code"), name = store.get("rina-name");
+// A personal link (…#k=CODE) logs in by itself; the code then stays in this browser.
+{ const m = location.hash.match(/k=([^&]+)/); if (m) { code = decodeURIComponent(m[1]).trim().toUpperCase(); store.set("rina-code", code); history.replaceState(null, "", location.pathname); } }
 
 async function call(body) {
   const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", "x-rina-family": code }, body: JSON.stringify(body) });
@@ -137,11 +149,31 @@ async function loadRecent() {
       f.append(img, b, cap); g.append(f);
     });
     if (!photos.length) g.innerHTML = '<p class="sub" style="grid-column:1/-1">עוד אין תמונות.</p>';
+    $("allTitle").textContent = `כל התמונות בטאבלט (${photos.length})`;
   } catch {}
 }
 
 $("enter").onclick = enter;
 $("files").onchange = (e) => upload([...e.target.files]);
+const site = location.origin + location.pathname.replace(/[^/]*$/, "");
+$("copyLink").onclick = async () => {
+  const link = site + "#k=" + encodeURIComponent(code);
+  try { await navigator.clipboard.writeText(link); $("codeMsg").className = "msg ok"; $("codeMsg").textContent = "הקישור הועתק."; }
+  catch { $("codeMsg").className = "msg"; $("codeMsg").textContent = link; }
+};
+$("setCode").onclick = async () => {
+  const c = $("newCode").value.trim().toUpperCase();
+  if (!/^[A-Z0-9\u05D0-\u05EA]{6,32}$/.test(c)) { $("codeMsg").className = "msg err"; $("codeMsg").textContent = "לפחות 6 אותיות או ספרות, בלי רווחים."; return; }
+  if (!confirm("להחליף את הקוד? כל מי שמשתמש בקוד הישן יצטרך את החדש.")) return;
+  try {
+    await call({ mode: "set_code", code: c });
+    code = c; store.set("rina-code", c); $("newCode").value = "";
+    $("codeMsg").className = "msg ok"; $("codeMsg").textContent = "הקוד הוחלף. הדפדפן הזה כבר זוכר אותו.";
+  } catch (e) {
+    $("codeMsg").className = "msg err";
+    $("codeMsg").textContent = e.message === "taken" ? "הקוד הזה תפוס. בחרו אחר." : "ההחלפה נכשלה. נסו שוב.";
+  }
+};
 $("logout").onclick = () => { store.set("rina-code", ""); location.reload(); };
 $("code").value = code; $("name").value = name;
 if (code) call({ mode: "check" }).then(show).catch(() => {});
