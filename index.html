@@ -53,6 +53,14 @@
       <div class="grid" id="recent"></div>
     </div>
     <div class="card">
+      <label>אנשי קשר לוואטסאפ</label>
+      <p class="sub" style="margin:4px 0 8px">למי רינה יכולה לשלוח הודעה חדשה, למשל "רינה, תשלחי לאייל שאני מחכה לו". רינה תמיד מקריאה ושואלת "לשלוח?" לפני ששולחת.</p>
+      <div id="contacts"></div>
+      <button class="secondary" id="addContact" type="button">+ איש קשר</button>
+      <button id="saveContacts" type="button">שמירת אנשי הקשר</button>
+      <div class="msg" id="contactsMsg"></div>
+    </div>
+    <div class="card">
       <label>הקוד והקישור</label>
       <p class="sub" style="margin:4px 0 8px">קישור אישי שנכנס לבד, בלי להקליד קוד. שמרו אותו במועדפים (הוא כולל את הקוד, אל תשלחו אותו לזרים).</p>
       <button class="secondary" id="copyLink" type="button">העתקת הקישור האישי</button>
@@ -93,7 +101,7 @@ async function enter() {
   }
 }
 
-function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); }
+function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); }
 
 // Resize on the phone (long side 1920px, JPEG) so uploads are small and EXIF (incl. location) is dropped.
 async function prepare(file) {
@@ -155,6 +163,39 @@ async function loadRecent() {
 
 $("enter").onclick = enter;
 $("files").onchange = (e) => upload([...e.target.files]);
+const EVENTS_API = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/rina-events";
+async function callEvents(body) {
+  const r = await fetch(EVENTS_API, { method: "POST", headers: { "content-type": "application/json", "x-rina-family": code }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("http_" + r.status));
+  return j;
+}
+const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+function contactRow(c) {
+  const shown = c.phone && c.phone.startsWith("972") ? "0" + c.phone.slice(3) : (c.phone || "");
+  return `<div class="contact" style="display:flex;gap:8px;margin-bottom:8px">
+    <input type="text" class="c-name" placeholder="שם (למשל אייל)" value="${escH(c.name)}" style="flex:1">
+    <input type="tel" class="c-phone" placeholder="050-1234567" value="${escH(shown)}" dir="ltr" style="flex:1">
+    <button class="secondary c-del" type="button" style="width:auto;margin:0;padding:6px 12px">✕</button></div>`;
+}
+async function loadContacts() {
+  try { const r = await callEvents({ mode: "contacts_get" }); $("contacts").innerHTML = (r.contacts || []).map(contactRow).join(""); } catch {}
+}
+$("addContact").onclick = () => $("contacts").insertAdjacentHTML("beforeend", contactRow({}));
+$("contacts").onclick = (e) => { if (e.target.classList.contains("c-del")) e.target.closest(".contact").remove(); };
+$("saveContacts").onclick = async () => {
+  const list = [...document.querySelectorAll(".contact")].map((el) => ({ name: el.querySelector(".c-name").value.trim(), phone: el.querySelector(".c-phone").value.trim() }))
+    .filter((c) => c.name || c.phone);
+  $("contactsMsg").className = "msg"; $("contactsMsg").textContent = "שומר…";
+  try {
+    const r = await callEvents({ mode: "contacts_save", contacts: list });
+    const dropped = list.length - (r.contacts || []).length;
+    $("contacts").innerHTML = (r.contacts || []).map(contactRow).join("");
+    $("contactsMsg").className = "msg " + (dropped ? "err" : "ok");
+    $("contactsMsg").textContent = dropped ? `נשמר, אבל ${dropped} בלי שם או מספר תקין לא נשמרו.` : "נשמר. הטאבלט יקבל את הרשימה תוך כמה דקות.";
+  } catch { $("contactsMsg").className = "msg err"; $("contactsMsg").textContent = "השמירה נכשלה. נסו שוב."; }
+};
+
 const site = location.origin + location.pathname.replace(/[^/]*$/, "");
 $("copyLink").onclick = async () => {
   const link = site + "#k=" + encodeURIComponent(code);
