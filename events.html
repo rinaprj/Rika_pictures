@@ -62,7 +62,7 @@
       <div class="row">
         <div class="line"><input type="checkbox" id="sh-on"> <label for="sh-on">שירי שבת לפני כניסת השבת</label></div>
         <div class="line"><span>להתחיל</span> <input type="number" id="sh-min" min="5" max="120" value="30"> <span>דקות לפני הדלקת הנרות, ולהפסיק בהדלקה</span></div>
-        <div class="line"><span>מה לנגן:</span> <input type="text" id="sh-q" value="שירי שבת" style="flex:1"></div>
+        <div class="line"><span>מה לנגן:</span> <input type="text" id="sh-q" value="שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון" style="flex:1"></div>
       </div>
     </div>
     <div class="card">
@@ -86,9 +86,9 @@ let code = store.get("rina-code");
 { const m = location.hash.match(/k=([^&]+)/); if (m) { code = decodeURIComponent(m[1]).trim().toUpperCase(); store.set("rina-code", code); history.replaceState(null, "", location.pathname); } }
 
 const HOLIDAYS = [
-  ["rosh_hashana", "ראש השנה", "שירי ראש השנה"], ["sukkot", "סוכות", "שירי סוכות"], ["hanukkah", "חנוכה", "שירי חנוכה"],
-  ["tu_bishvat", "ט״ו בשבט", "שירי ט״ו בשבט"], ["purim", "פורים", "שירי פורים"], ["pesach", "פסח", "שירי פסח"],
-  ["independence", "יום העצמאות", "שירי ארץ ישראל"], ["shavuot", "שבועות", "שירי שבועות"],
+  ["rosh_hashana", "ראש השנה", "שנה טובה, תפוח בדבש, הנה באה השנה"], ["sukkot", "סוכות", "סוכה לי סוכה, ושאבתם מים בששון, שמחת תורה"], ["hanukkah", "חנוכה", "מעוז צור, סביבון סוב סוב סוב, באנו חושך לגרש, חנוכה חג יפה, נר לי נר לי, מי ימלל"],
+  ["tu_bishvat", "ט״ו בשבט", "השקדייה פורחת, ט״ו בשבט הגיע"], ["purim", "פורים", "שושנת יעקב, ליצן קטן, חג פורים חג פורים"], ["pesach", "פסח", "מה נשתנה, דיינו, אחד מי יודע, חד גדיא"],
+  ["independence", "יום העצמאות", "ירושלים של זהב, הבאנו שלום עליכם, אנחנו שנינו מאותו הכפר, שיר לשלום"], ["shavuot", "שבועות", "סלינו על כתפינו, ביכורים"],
 ];
 
 async function call(body) {
@@ -124,7 +124,7 @@ function bdRow(b) {
   return `<div class="row bd">
     <div class="line"><input type="checkbox" class="b-on" ${b.enabled !== false ? "checked" : ""}> <input type="text" class="b-name" placeholder="של מי (למשל ריקה)" value="${esc(b.name)}" style="flex:1"></div>
     <div class="line"><span>תאריך</span> <input type="date" class="b-day" value="${esc(day)}"> <span>בשעה</span> <input type="time" class="b-time" value="${esc(b.at_time || "09:00")}"> <span>למשך</span> <input type="number" class="b-min" min="5" max="120" value="${esc(b.minutes || 15)}"> <span>דק׳</span></div>
-    <div class="line"><span>מה לנגן:</span> <input type="text" class="b-q" value="${esc(b.query || "שירי יום הולדת")}" style="flex:1"> <button class="secondary small b-del" type="button">מחיקה</button></div>
+    <div class="line"><span>מה לנגן:</span> <input type="text" class="b-q" value="${esc(b.query || "היום יום הולדת, יום הולדת שמח")}" style="flex:1"> <button class="secondary small b-del" type="button">מחיקה</button></div>
   </div>`;
 }
 
@@ -142,7 +142,7 @@ async function load() {
     </div>`;
   }).join("");
   const sh = ev.find((x) => x.kind === "shabbat");
-  $("sh-on").checked = !!(sh && sh.enabled); $("sh-min").value = sh ? sh.minutes : 30; $("sh-q").value = sh ? sh.query : "שירי שבת";
+  $("sh-on").checked = !!(sh && sh.enabled); $("sh-min").value = sh ? sh.minutes : 30; $("sh-q").value = sh ? sh.query : "שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון";
   $("weekly").innerHTML = ev.filter((x) => x.kind === "weekly").map(wkRow).join("");
   $("birthdays").innerHTML = ev.filter((x) => x.kind === "birthday").map(bdRow).join("");
 }
