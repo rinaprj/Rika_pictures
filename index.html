@@ -55,7 +55,9 @@
     <div class="card">
       <label>אנשי קשר לוואטסאפ</label>
       <p class="sub" style="margin:4px 0 8px">למי רינה יכולה לשלוח הודעה או להתקשר, למשל "רינה, תשלחי לאייל שאני מחכה לו" או "רינה, תתקשרי לאורנה". רינה תמיד שואלת "לשלוח?" או "להתקשר?" קודם.<br>
-      "עונה לבד": כשהאדם הזה מתקשר בוואטסאפ, רינה עונה בעצמה אחרי כמה צלצולים, בלי שצריך לגעת בטאבלט. השם כאן צריך להיות כמו שהוא מופיע בוואטסאפ, או שהמספר יתאים.</p>
+      "עונה לבד": כשהאדם הזה מתקשר בוואטסאפ, רינה עונה בעצמה אחרי כמה צלצולים, בלי שצריך לגעת בטאבלט. השם כאן צריך להיות כמו שהוא מופיע בוואטסאפ, או שהמספר יתאים.<br>
+      "בחירום": כשאומרים לרינה "עזרה" או "הצילו", היא שולחת לכל המסומנים הודעה ומתקשרת אליהם לפי הסדר כאן, עד שמישהו עונה (עד שני סבבים). אם אף אחד לא מסומן, היא מתקשרת לכל הרשימה. לבדיקה בלי להבהיל: "רינה, בדיקת חירום".<br>
+      <b>חשוב:</b> לטאבלט אין כרטיס SIM, ולכן הוא לא יכול לחייג למד״א (101). זו תוספת, לא תחליף ללחצן מצוקה.</p>
       <div id="contacts"></div>
       <button class="secondary" id="addContact" type="button">+ איש קשר</button>
       <button id="saveContacts" type="button">שמירת אנשי הקשר</button>
@@ -178,6 +180,7 @@ function contactRow(c) {
     <input type="text" class="c-name" placeholder="שם (למשל אייל)" value="${escH(c.name)}" style="flex:1">
     <input type="tel" class="c-phone" placeholder="050-1234567" value="${escH(shown)}" dir="ltr" style="flex:1">
     <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:normal;margin:0"><input type="checkbox" class="c-auto" style="width:auto;margin:0" ${c.auto_answer ? "checked" : ""}> עונה לבד</label>
+    <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:normal;margin:0"><input type="checkbox" class="c-sos" style="width:auto;margin:0" ${c.emergency ? "checked" : ""}> בחירום</label>
     <button class="secondary c-del" type="button" style="width:auto;margin:0;padding:6px 12px">✕</button></div>`;
 }
 async function loadContacts() {
@@ -186,7 +189,7 @@ async function loadContacts() {
 $("addContact").onclick = () => $("contacts").insertAdjacentHTML("beforeend", contactRow({}));
 $("contacts").onclick = (e) => { if (e.target.classList.contains("c-del")) e.target.closest(".contact").remove(); };
 $("saveContacts").onclick = async () => {
-  const list = [...document.querySelectorAll(".contact")].map((el) => ({ name: el.querySelector(".c-name").value.trim(), phone: el.querySelector(".c-phone").value.trim(), auto_answer: el.querySelector(".c-auto").checked }))
+  const list = [...document.querySelectorAll(".contact")].map((el) => ({ name: el.querySelector(".c-name").value.trim(), phone: el.querySelector(".c-phone").value.trim(), auto_answer: el.querySelector(".c-auto").checked, emergency: el.querySelector(".c-sos").checked }))
     .filter((c) => c.name || c.phone);
   $("contactsMsg").className = "msg"; $("contactsMsg").textContent = "שומר…";
   try {
