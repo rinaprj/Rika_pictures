@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>תמונות לרינה</title>
+<title data-en="Photos for Rina">תמונות לרינה</title>
 <style>
   :root { --bg:#f6f1ea; --card:#fff; --ink:#2b2623; --muted:#7a6f66; --accent:#c8693e; --ok:#3f7d4e; --line:#e6ddd3; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1a18; --card:#2a2623; --ink:#f3ece5; --muted:#b3a79c; --line:#3b3531; } }
@@ -25,56 +25,61 @@
   .grid button { position:absolute; top:4px; left:4px; width:auto; margin:0; padding:2px 10px; font-size:14px; background:rgba(0,0,0,.6); }
   .grid figcaption { font-size:13px; color:var(--muted); }
   [hidden] { display:none !important; }
+  #langSwitch { float:left; font-size:15px; color:var(--accent); }
+  [dir=ltr] #langSwitch { float:right; }
+  [dir=ltr] .grid button { left:auto; right:4px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>תמונות לרינה</h1>
-  <p class="sub">תמונות שמעלים כאן מופיעות על הטאבלט תוך כמה דקות. <a href="meds.html" style="color:var(--accent)">התרופות</a> · <a href="events.html" style="color:var(--accent)">תוכן אישי</a></p>
+  <a href="#" id="langSwitch">English</a>
+  <h1 data-en="Photos for Rina">תמונות לרינה</h1>
+  <p class="sub" data-en-html="Photos uploaded here appear on the tablet within a few minutes. <a href=&quot;meds.html&quot; style=&quot;color:var(--accent)&quot;>Medications</a> · <a href=&quot;events.html&quot; style=&quot;color:var(--accent)&quot;>Personal content</a>">תמונות שמעלים כאן מופיעות על הטאבלט תוך כמה דקות. <a href="meds.html" style="color:var(--accent)">התרופות</a> · <a href="events.html" style="color:var(--accent)">תוכן אישי</a></p>
 
   <section class="card" id="login">
-    <label for="code">קוד המשפחה</label>
+    <label for="code" data-en="Family code">קוד המשפחה</label>
     <input type="text" autocomplete="username" value="Rina family" style="display:none" aria-hidden="true" tabindex="-1">
-    <input id="code" type="password" autocomplete="current-password" autocapitalize="characters" inputmode="latin" placeholder="למשל 3FA9C21B">
-    <label for="name" style="margin-top:12px">השם שלך</label>
-    <input id="name" type="text" autocomplete="given-name" placeholder="למשל אורנה">
-    <button id="enter">כניסה</button>
+    <input id="code" type="password" autocomplete="current-password" autocapitalize="characters" inputmode="latin" placeholder="למשל 3FA9C21B" data-en-ph="e.g. 3FA9C21B">
+    <label for="name" style="margin-top:12px" data-en="Your name">השם שלך</label>
+    <input id="name" type="text" autocomplete="given-name" placeholder="למשל אורנה" data-en-ph="e.g. Sarah">
+    <button id="enter" data-en="Enter">כניסה</button>
     <div class="msg" id="loginMsg"></div>
   </section>
 
   <section id="app" hidden>
     <div class="card">
       <input id="files" type="file" accept="image/*" multiple hidden>
-      <label class="pick" for="files">בחירת תמונות</label>
+      <label class="pick" for="files" data-en="Choose photos">בחירת תמונות</label>
       <div class="msg" id="upMsg"></div>
     </div>
     <div class="card">
-      <label id="allTitle">כל התמונות בטאבלט</label>
+      <label id="allTitle" data-en="All photos on the tablet">כל התמונות בטאבלט</label>
       <div class="grid" id="recent"></div>
     </div>
     <div class="card">
-      <label>אנשי קשר לוואטסאפ</label>
-      <p class="sub" style="margin:4px 0 8px">למי רינה יכולה לשלוח הודעה או להתקשר, למשל "רינה, תשלחי לאייל שאני מחכה לו" או "רינה, תתקשרי לאורנה". רינה תמיד שואלת "לשלוח?" או "להתקשר?" קודם.<br>
+      <label data-en="WhatsApp contacts">אנשי קשר לוואטסאפ</label>
+      <p class="sub" style="margin:4px 0 8px" data-en-html="Who Rina can message or call, for example &quot;Rina, tell Sarah I'm waiting for her&quot; or &quot;Rina, call Sarah&quot;. Rina always asks &quot;Send it?&quot; or &quot;Call?&quot; first.<br>&quot;Auto-answer&quot;: when this person calls on WhatsApp, Rina answers by herself after a few rings, with no need to touch the tablet. The name must match the WhatsApp name, or the number must match.<br>&quot;Emergency&quot;: when someone says &quot;Rina, help&quot;, she messages everyone marked and calls them in the order shown here until someone answers (up to two rounds). If nobody is marked, she calls the whole list. To test without alarming anyone: &quot;Rina, emergency test&quot;.<br><b>Important:</b> the tablet has no SIM card, so it cannot dial emergency services. This is an extra, not a replacement for a medical alert button.">למי רינה יכולה לשלוח הודעה או להתקשר, למשל "רינה, תשלחי לאייל שאני מחכה לו" או "רינה, תתקשרי לאורנה". רינה תמיד שואלת "לשלוח?" או "להתקשר?" קודם.<br>
       "עונה לבד": כשהאדם הזה מתקשר בוואטסאפ, רינה עונה בעצמה אחרי כמה צלצולים, בלי שצריך לגעת בטאבלט. השם כאן צריך להיות כמו שהוא מופיע בוואטסאפ, או שהמספר יתאים.<br>
       "בחירום": כשאומרים לרינה "עזרה" או "הצילו", היא שולחת לכל המסומנים הודעה ומתקשרת אליהם לפי הסדר כאן, עד שמישהו עונה (עד שני סבבים). אם אף אחד לא מסומן, היא מתקשרת לכל הרשימה. לבדיקה בלי להבהיל: "רינה, בדיקת חירום".<br>
       <b>חשוב:</b> לטאבלט אין כרטיס SIM, ולכן הוא לא יכול לחייג למד״א (101). זו תוספת, לא תחליף ללחצן מצוקה.</p>
       <div id="contacts"></div>
-      <button class="secondary" id="addContact" type="button">+ איש קשר</button>
-      <button id="saveContacts" type="button">שמירת אנשי הקשר</button>
+      <button class="secondary" id="addContact" type="button" data-en="+ Contact">+ איש קשר</button>
+      <button id="saveContacts" type="button" data-en="Save contacts">שמירת אנשי הקשר</button>
       <div class="msg" id="contactsMsg"></div>
     </div>
     <div class="card">
-      <label>הקוד והקישור</label>
-      <p class="sub" style="margin:4px 0 8px">קישור אישי שנכנס לבד, בלי להקליד קוד. שמרו אותו במועדפים (הוא כולל את הקוד, אל תשלחו אותו לזרים).</p>
-      <button class="secondary" id="copyLink" type="button">העתקת הקישור האישי</button>
-      <label for="newCode" style="margin-top:16px">קוד חדש לבחירתכם</label>
-      <input id="newCode" type="text" autocomplete="new-password" autocapitalize="characters" placeholder="לפחות 6 אותיות או ספרות">
-      <button class="secondary" id="setCode" type="button">החלפת הקוד</button>
+      <label data-en="Code and link">הקוד והקישור</label>
+      <p class="sub" style="margin:4px 0 8px" data-en="A personal link that signs in by itself, no code to type. Bookmark it (it contains the code, don't send it to strangers).">קישור אישי שנכנס לבד, בלי להקליד קוד. שמרו אותו במועדפים (הוא כולל את הקוד, אל תשלחו אותו לזרים).</p>
+      <button class="secondary" id="copyLink" type="button" data-en="Copy personal link">העתקת הקישור האישי</button>
+      <label for="newCode" style="margin-top:16px" data-en="New code of your choice">קוד חדש לבחירתכם</label>
+      <input id="newCode" type="text" autocomplete="new-password" autocapitalize="characters" placeholder="לפחות 6 אותיות או ספרות" data-en-ph="At least 6 letters or digits">
+      <button class="secondary" id="setCode" type="button" data-en="Change code">החלפת הקוד</button>
       <div class="msg" id="codeMsg"></div>
-      <button class="secondary" id="logout">יציאה</button>
+      <button class="secondary" id="logout" data-en="Sign out">יציאה</button>
     </div>
   </section>
 </main>
+<script src="lang.js"></script>
 <script>
 const API = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/rina-photos";
 const $ = (id) => document.getElementById(id);
@@ -93,13 +98,13 @@ async function call(body) {
 
 async function enter() {
   code = $("code").value.trim().toUpperCase(); name = $("name").value.trim();
-  $("loginMsg").textContent = "בודק…"; $("loginMsg").className = "msg";
+  $("loginMsg").textContent = T("בודק…", "Checking…"); $("loginMsg").className = "msg";
   try {
     await call({ mode: "check" });
     store.set("rina-code", code); store.set("rina-name", name);
     show();
   } catch (e) {
-    $("loginMsg").textContent = e.message === "wrong_code" ? "הקוד לא נכון. בדקו אותו מול מי ששלח לכם." : "אין חיבור כרגע. נסו שוב.";
+    $("loginMsg").textContent = e.message === "wrong_code" ? T("הקוד לא נכון. בדקו אותו מול מי ששלח לכם.", "Wrong code. Check it with whoever sent it to you.") : T("אין חיבור כרגע. נסו שוב.", "No connection right now. Try again.");
     $("loginMsg").className = "msg err";
   }
 }
@@ -130,7 +135,7 @@ async function prepare(file) {
 async function upload(files) {
   let added = 0, dup = 0, failed = 0;
   for (let i = 0; i < files.length; i++) {
-    $("upMsg").className = "msg"; $("upMsg").textContent = `מעלה ${i + 1} מתוך ${files.length}…`;
+    $("upMsg").className = "msg"; $("upMsg").textContent = T(`מעלה ${i + 1} מתוך ${files.length}…`, `Uploading ${i + 1} of ${files.length}…`);
     try {
       const p = await prepare(files[i]);
       const r = await call({ mode: "upload", image: p.image, dhash: p.dhash, from: name });
@@ -138,9 +143,9 @@ async function upload(files) {
     } catch { failed++; }
   }
   const parts = [];
-  if (added) parts.push(added === 1 ? "תמונה אחת נוספה" : `${added} תמונות נוספו`);
-  if (dup) parts.push(dup === 1 ? "אחת כבר הייתה, לא הוספתי שוב" : `${dup} כבר היו, לא הוספתי שוב`);
-  if (failed) parts.push(failed === 1 ? "אחת לא עלתה" : `${failed} לא עלו`);
+  if (added) parts.push(added === 1 ? T("תמונה אחת נוספה", "1 photo added") : T(`${added} תמונות נוספו`, `${added} photos added`));
+  if (dup) parts.push(dup === 1 ? T("אחת כבר הייתה, לא הוספתי שוב", "1 was already there, not added again") : T(`${dup} כבר היו, לא הוספתי שוב`, `${dup} were already there, not added again`));
+  if (failed) parts.push(failed === 1 ? T("אחת לא עלתה", "1 failed to upload") : T(`${failed} לא עלו`, `${failed} failed to upload`));
   $("upMsg").textContent = parts.join(". ") + ".";
   $("upMsg").className = "msg " + (failed ? "err" : "ok");
   $("files").value = "";
@@ -154,13 +159,13 @@ async function loadRecent() {
     photos.forEach((p) => {
       const f = document.createElement("figure");
       const img = document.createElement("img"); img.src = p.url; img.loading = "lazy"; img.alt = "";
-      const b = document.createElement("button"); b.textContent = "הסרה";
-      b.onclick = async () => { if (confirm("להסיר את התמונה מהטאבלט?")) { await call({ mode: "remove", id: p.id }).catch(() => {}); loadRecent(); } };
+      const b = document.createElement("button"); b.textContent = T("הסרה", "Remove");
+      b.onclick = async () => { if (confirm(T("להסיר את התמונה מהטאבלט?", "Remove this photo from the tablet?"))) { await call({ mode: "remove", id: p.id }).catch(() => {}); loadRecent(); } };
       const cap = document.createElement("figcaption"); cap.textContent = p.from || "";
       f.append(img, b, cap); g.append(f);
     });
-    if (!photos.length) g.innerHTML = '<p class="sub" style="grid-column:1/-1">עוד אין תמונות.</p>';
-    $("allTitle").textContent = `כל התמונות בטאבלט (${photos.length})`;
+    if (!photos.length) g.innerHTML = '<p class="sub" style="grid-column:1/-1">' + T("עוד אין תמונות.", "No photos yet.") + '</p>';
+    $("allTitle").textContent = T(`כל התמונות בטאבלט (${photos.length})`, `All photos on the tablet (${photos.length})`);
   } catch {}
 }
 
@@ -177,10 +182,10 @@ const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "
 function contactRow(c) {
   const shown = c.phone && c.phone.startsWith("972") ? "0" + c.phone.slice(3) : (c.phone || "");
   return `<div class="contact" style="display:flex;gap:8px;margin-bottom:8px">
-    <input type="text" class="c-name" placeholder="שם (למשל אייל)" value="${escH(c.name)}" style="flex:1">
+    <input type="text" class="c-name" placeholder="${T("שם (למשל אייל)", "Name (e.g. Sarah)")}" value="${escH(c.name)}" style="flex:1">
     <input type="tel" class="c-phone" placeholder="050-1234567" value="${escH(shown)}" dir="ltr" style="flex:1">
-    <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:normal;margin:0"><input type="checkbox" class="c-auto" style="width:auto;margin:0" ${c.auto_answer ? "checked" : ""}> עונה לבד</label>
-    <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:normal;margin:0"><input type="checkbox" class="c-sos" style="width:auto;margin:0" ${c.emergency ? "checked" : ""}> בחירום</label>
+    <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:normal;margin:0"><input type="checkbox" class="c-auto" style="width:auto;margin:0" ${c.auto_answer ? "checked" : ""}> ${T("עונה לבד", "Auto-answer")}</label>
+    <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:normal;margin:0"><input type="checkbox" class="c-sos" style="width:auto;margin:0" ${c.emergency ? "checked" : ""}> ${T("בחירום", "Emergency")}</label>
     <button class="secondary c-del" type="button" style="width:auto;margin:0;padding:6px 12px">✕</button></div>`;
 }
 async function loadContacts() {
@@ -191,33 +196,33 @@ $("contacts").onclick = (e) => { if (e.target.classList.contains("c-del")) e.tar
 $("saveContacts").onclick = async () => {
   const list = [...document.querySelectorAll(".contact")].map((el) => ({ name: el.querySelector(".c-name").value.trim(), phone: el.querySelector(".c-phone").value.trim(), auto_answer: el.querySelector(".c-auto").checked, emergency: el.querySelector(".c-sos").checked }))
     .filter((c) => c.name || c.phone);
-  $("contactsMsg").className = "msg"; $("contactsMsg").textContent = "שומר…";
+  $("contactsMsg").className = "msg"; $("contactsMsg").textContent = T("שומר…", "Saving…");
   try {
     const r = await callEvents({ mode: "contacts_save", contacts: list });
     const dropped = list.length - (r.contacts || []).length;
     $("contacts").innerHTML = (r.contacts || []).map(contactRow).join("");
     $("contactsMsg").className = "msg " + (dropped ? "err" : "ok");
-    $("contactsMsg").textContent = dropped ? `נשמר, אבל ${dropped} בלי שם או מספר תקין לא נשמרו.` : "נשמר. הטאבלט יקבל את הרשימה תוך כמה דקות.";
-  } catch { $("contactsMsg").className = "msg err"; $("contactsMsg").textContent = "השמירה נכשלה. נסו שוב."; }
+    $("contactsMsg").textContent = dropped ? T(`נשמר, אבל ${dropped} בלי שם או מספר תקין לא נשמרו.`, `Saved, but ${dropped} without a name or valid number were not saved.`) : T("נשמר. הטאבלט יקבל את הרשימה תוך כמה דקות.", "Saved. The tablet will get the list within a few minutes.");
+  } catch { $("contactsMsg").className = "msg err"; $("contactsMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
 };
 
 const site = location.origin + location.pathname.replace(/[^/]*$/, "");
 $("copyLink").onclick = async () => {
   const link = site + "#k=" + encodeURIComponent(code);
-  try { await navigator.clipboard.writeText(link); $("codeMsg").className = "msg ok"; $("codeMsg").textContent = "הקישור הועתק."; }
+  try { await navigator.clipboard.writeText(link); $("codeMsg").className = "msg ok"; $("codeMsg").textContent = T("הקישור הועתק.", "Link copied."); }
   catch { $("codeMsg").className = "msg"; $("codeMsg").textContent = link; }
 };
 $("setCode").onclick = async () => {
   const c = $("newCode").value.trim().toUpperCase();
-  if (!/^[A-Z0-9\u05D0-\u05EA]{6,32}$/.test(c)) { $("codeMsg").className = "msg err"; $("codeMsg").textContent = "לפחות 6 אותיות או ספרות, בלי רווחים."; return; }
-  if (!confirm("להחליף את הקוד? כל מי שמשתמש בקוד הישן יצטרך את החדש.")) return;
+  if (!/^[A-Z0-9\u05D0-\u05EA]{6,32}$/.test(c)) { $("codeMsg").className = "msg err"; $("codeMsg").textContent = T("לפחות 6 אותיות או ספרות, בלי רווחים.", "At least 6 letters or digits, no spaces."); return; }
+  if (!confirm(T("להחליף את הקוד? כל מי שמשתמש בקוד הישן יצטרך את החדש.", "Change the code? Everyone using the old code will need the new one."))) return;
   try {
     await call({ mode: "set_code", code: c });
     code = c; store.set("rina-code", c); $("newCode").value = "";
-    $("codeMsg").className = "msg ok"; $("codeMsg").textContent = "הקוד הוחלף. הדפדפן הזה כבר זוכר אותו.";
+    $("codeMsg").className = "msg ok"; $("codeMsg").textContent = T("הקוד הוחלף. הדפדפן הזה כבר זוכר אותו.", "Code changed. This browser already remembers it.");
   } catch (e) {
     $("codeMsg").className = "msg err";
-    $("codeMsg").textContent = e.message === "taken" ? "הקוד הזה תפוס. בחרו אחר." : "ההחלפה נכשלה. נסו שוב.";
+    $("codeMsg").textContent = e.message === "taken" ? T("הקוד הזה תפוס. בחרו אחר.", "That code is taken. Choose another.") : T("ההחלפה נכשלה. נסו שוב.", "Changing failed. Try again.");
   }
 };
 $("logout").onclick = () => { store.set("rina-code", ""); location.reload(); };

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>תוכן אישי של רינה</title>
+<title data-en="Rina's personal content">תוכן אישי של רינה</title>
 <style>
   :root { --bg:#f6f1ea; --card:#fff; --ink:#2b2623; --muted:#6f645b; --accent:#c8693e; --ok:#3f7d4e; --line:#e6ddd3; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1a18; --card:#2a2623; --ink:#f3ece5; --muted:#b3a79c; --line:#3b3531; } }
@@ -30,50 +30,54 @@
   .ok { color: var(--ok); } .err { color: #c0392b; }
   input[type=checkbox] { width: 22px; height: 22px; vertical-align: middle; }
   [hidden] { display:none !important; }
+  #langSwitch { float:left; font-size:15px; color:var(--accent); }
+  [dir=ltr] #langSwitch { float:right; }
 </style>
 </head>
 <body>
 <main>
-  <h1>תוכן אישי</h1>
-  <p class="sub">תוכנית קבועה בשבוע, ומוזיקה לפני חגים, לפני שבת וביום הולדת. אפשר לשנות גם בטאבלט, בהגדרות משפחה. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
+  <a href="#" id="langSwitch">English</a>
+  <h1 data-en="Personal content">תוכן אישי</h1>
+  <p class="sub" data-en-html="A fixed weekly program, and music before holidays, before Shabbat and on birthdays. You can also change this on the tablet, in Family settings. Rina never interrupts a conversation and doesn't play at night. <a href=&quot;./&quot;>Photos</a> · <a href=&quot;meds.html&quot;>Medications</a>">תוכנית קבועה בשבוע, ומוזיקה לפני חגים, לפני שבת וביום הולדת. אפשר לשנות גם בטאבלט, בהגדרות משפחה. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
 
   <section class="card" id="login">
-    <label for="code">קוד המשפחה</label>
+    <label for="code" data-en="Family code">קוד המשפחה</label>
     <input type="text" autocomplete="username" value="Rina family" style="display:none" aria-hidden="true" tabindex="-1">
-    <input id="code" type="password" autocomplete="current-password" autocapitalize="characters" placeholder="למשל 3FA9C21B">
-    <button id="enter">כניסה</button>
+    <input id="code" type="password" autocomplete="current-password" autocapitalize="characters" placeholder="למשל 3FA9C21B" data-en-ph="e.g. 3FA9C21B">
+    <button id="enter" data-en="Enter">כניסה</button>
     <div class="msg" id="loginMsg"></div>
   </section>
 
   <section id="app" hidden>
     <div class="card">
-      <h2>תוכנית קבועה בשבוע</h2>
-      <p class="sub">למשל: ראשון ורביעי ב־20:00 קונצרט קלאסי, שני וחמישי פודקאסט על אקטואליה, שלישי הרצאה בהיסטוריה.</p>
+      <h2 data-en="Weekly program">תוכנית קבועה בשבוע</h2>
+      <p class="sub" data-en="For example: Sunday and Wednesday at 20:00 a classical concert, Monday and Thursday a current-affairs podcast, Tuesday a history lecture.">למשל: ראשון ורביעי ב־20:00 קונצרט קלאסי, שני וחמישי פודקאסט על אקטואליה, שלישי הרצאה בהיסטוריה.</p>
       <div id="weekly"></div>
-      <button class="secondary small" id="addWk" type="button">+ תוכן קבוע</button>
+      <button class="secondary small" id="addWk" type="button" data-en="+ Weekly item">+ תוכן קבוע</button>
     </div>
     <div class="card">
-      <h2>חגים</h2>
-      <p class="sub">כל יום, מכמה ימים לפני החג ועד סופו.</p>
+      <h2 data-en="Holidays">חגים</h2>
+      <p class="sub" data-en="Every day, from a few days before the holiday until it ends.">כל יום, מכמה ימים לפני החג ועד סופו.</p>
       <div id="holidays"></div>
     </div>
     <div class="card">
-      <h2>שבת</h2>
+      <h2 data-en="Shabbat">שבת</h2>
       <div class="row">
-        <div class="line"><input type="checkbox" id="sh-on"> <label for="sh-on">שירי שבת לפני כניסת השבת</label></div>
-        <div class="line"><span>להתחיל</span> <input type="number" id="sh-min" min="5" max="120" value="30"> <span>דקות לפני הדלקת הנרות, ולהפסיק בהדלקה</span></div>
-        <div class="line"><span>מה לנגן:</span> <input type="text" id="sh-q" value="שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון" style="flex:1"></div>
+        <div class="line"><input type="checkbox" id="sh-on"> <label for="sh-on" data-en="Shabbat songs before Shabbat begins">שירי שבת לפני כניסת השבת</label></div>
+        <div class="line"><span data-en="Start">להתחיל</span> <input type="number" id="sh-min" min="5" max="120" value="30"> <span data-en="minutes before candle lighting, and stop at candle lighting">דקות לפני הדלקת הנרות, ולהפסיק בהדלקה</span></div>
+        <div class="line"><span data-en="What to play:">מה לנגן:</span> <input type="text" id="sh-q" value="שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון" style="flex:1"></div>
       </div>
     </div>
     <div class="card">
-      <h2>ימי הולדת</h2>
+      <h2 data-en="Birthdays">ימי הולדת</h2>
       <div id="birthdays"></div>
-      <button class="secondary small" id="addBd" type="button">+ יום הולדת</button>
+      <button class="secondary small" id="addBd" type="button" data-en="+ Birthday">+ יום הולדת</button>
     </div>
-    <button id="save">שמירה</button>
+    <button id="save" data-en="Save">שמירה</button>
     <div class="msg" id="saveMsg"></div>
   </section>
 </main>
+<script src="lang.js"></script>
 <script>
 {
 const API = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/rina-events";
@@ -90,6 +94,10 @@ const HOLIDAYS = [
   ["tu_bishvat", "ט״ו בשבט", "השקדייה פורחת, ט״ו בשבט הגיע"], ["purim", "פורים", "שושנת יעקב, ליצן קטן, חג פורים חג פורים"], ["pesach", "פסח", "מה נשתנה, דיינו, אחד מי יודע, חד גדיא"],
   ["independence", "יום העצמאות", "ירושלים של זהב, הבאנו שלום עליכם, אנחנו שנינו מאותו הכפר, שיר לשלום"], ["shavuot", "שבועות", "סלינו על כתפינו, ביכורים"],
 ];
+const HOLIDAYS_EN = { rosh_hashana: ["Rosh Hashanah", "Rosh Hashanah songs"], sukkot: ["Sukkot", "Sukkot songs"], hanukkah: ["Hanukkah", "Hanukkah songs, Maoz Tzur"],
+  tu_bishvat: ["Tu BiShvat", "Tu BiShvat songs"], purim: ["Purim", "Purim songs"], pesach: ["Passover", "Passover songs, Dayenu, Chad Gadya"],
+  independence: ["Israel Independence Day", "Israeli songs, Jerusalem of Gold"], shavuot: ["Shavuot", "Shavuot songs"] };
+const SHABBAT_Q = T("שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון", "Shalom Aleichem, Lecha Dodi, Shabbat songs");
 
 async function call(body) {
   const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", "x-rina-family": code }, body: JSON.stringify(body) });
@@ -100,31 +108,32 @@ async function call(body) {
 
 async function enter() {
   code = $("code").value.trim().toUpperCase();
-  $("loginMsg").textContent = "בודק…"; $("loginMsg").className = "msg";
+  $("loginMsg").textContent = T("בודק…", "Checking…"); $("loginMsg").className = "msg";
   try { await load(); store.set("rina-code", code); }
-  catch (e) { $("loginMsg").textContent = e.message === "wrong_code" ? "הקוד לא נכון." : "אין חיבור כרגע. נסו שוב."; $("loginMsg").className = "msg err"; }
+  catch (e) { $("loginMsg").textContent = e.message === "wrong_code" ? T("הקוד לא נכון.", "Wrong code.") : T("אין חיבור כרגע. נסו שוב.", "No connection right now. Try again."); $("loginMsg").className = "msg err"; }
 }
 
-function fmtDate(d) { try { return new Date(d + "T12:00:00").toLocaleDateString("he-IL", { day: "numeric", month: "long" }); } catch { return d; } }
+function fmtDate(d) { try { return new Date(d + "T12:00:00").toLocaleDateString(T("he-IL", "en-US"), { day: "numeric", month: "long" }); } catch { return d; } }
 
-const DAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+const DAYS = RINA_EN ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+const MIN = T("דק׳", "min");
 function wkRow(w) {
   const on = String(w.weekdays || "").split(",");
   return `<div class="row wk">
-    <div class="line"><input type="checkbox" class="w-on" ${w.enabled !== false ? "checked" : ""}> <input type="text" class="w-name" placeholder="מה זה (למשל קונצרט קלאסי)" value="${esc(w.name)}" style="flex:1"></div>
+    <div class="line"><input type="checkbox" class="w-on" ${w.enabled !== false ? "checked" : ""}> <input type="text" class="w-name" placeholder="${T("מה זה (למשל קונצרט קלאסי)", "What is it (e.g. classical concert)")}" value="${esc(w.name)}" style="flex:1"></div>
     <div class="line">${DAYS.map((d, i) => `<label style="font-weight:400"><input type="checkbox" class="w-day" value="${i}" ${on.includes(String(i)) ? "checked" : ""}> ${d}</label>`).join("")}</div>
-    <div class="line"><span>בשעה</span> <input type="time" class="w-time" value="${esc(w.at_time || "20:00")}"> <span>למשך</span> <input type="number" class="w-min" min="5" max="120" value="${esc(w.minutes || 60)}"> <span>דק׳</span></div>
-    <div class="line"><span>מה לנגן:</span> <input type="text" class="w-q" placeholder="למשל קונצרט פסנתר שופן" value="${esc(w.query)}" style="flex:1"></div>
-    <div class="line"><label style="font-weight:400"><input type="checkbox" class="w-fresh" ${w.fresh ? "checked" : ""}> רק תוכן חדש מהשבוע האחרון (לחדשות ואקטואליה)</label> <button class="secondary small w-del" type="button">מחיקה</button></div>
+    <div class="line"><span>${T("בשעה", "At")}</span> <input type="time" class="w-time" value="${esc(w.at_time || "20:00")}"> <span>${T("למשך", "for")}</span> <input type="number" class="w-min" min="5" max="120" value="${esc(w.minutes || 60)}"> <span>${MIN}</span></div>
+    <div class="line"><span>${T("מה לנגן:", "What to play:")}</span> <input type="text" class="w-q" placeholder="${T("למשל קונצרט פסנתר שופן", "e.g. Chopin piano concert")}" value="${esc(w.query)}" style="flex:1"></div>
+    <div class="line"><label style="font-weight:400"><input type="checkbox" class="w-fresh" ${w.fresh ? "checked" : ""}> ${T("רק תוכן חדש מהשבוע האחרון (לחדשות ואקטואליה)", "Only new content from the last week (for news and current affairs)")}</label> <button class="secondary small w-del" type="button">${T("מחיקה", "Delete")}</button></div>
   </div>`;
 }
 
 function bdRow(b) {
   const day = b.day ? `2000-${b.day}` : "";
   return `<div class="row bd">
-    <div class="line"><input type="checkbox" class="b-on" ${b.enabled !== false ? "checked" : ""}> <input type="text" class="b-name" placeholder="של מי (למשל ריקה)" value="${esc(b.name)}" style="flex:1"></div>
-    <div class="line"><span>תאריך</span> <input type="date" class="b-day" value="${esc(day)}"> <span>בשעה</span> <input type="time" class="b-time" value="${esc(b.at_time || "09:00")}"> <span>למשך</span> <input type="number" class="b-min" min="5" max="120" value="${esc(b.minutes || 15)}"> <span>דק׳</span></div>
-    <div class="line"><span>מה לנגן:</span> <input type="text" class="b-q" value="${esc(b.query || "היום יום הולדת, יום הולדת שמח")}" style="flex:1"> <button class="secondary small b-del" type="button">מחיקה</button></div>
+    <div class="line"><input type="checkbox" class="b-on" ${b.enabled !== false ? "checked" : ""}> <input type="text" class="b-name" placeholder="${T("של מי (למשל ריקה)", "Whose (e.g. Grandma)")}" value="${esc(b.name)}" style="flex:1"></div>
+    <div class="line"><span>${T("תאריך", "Date")}</span> <input type="date" class="b-day" value="${esc(day)}"> <span>${T("בשעה", "At")}</span> <input type="time" class="b-time" value="${esc(b.at_time || "09:00")}"> <span>${T("למשך", "for")}</span> <input type="number" class="b-min" min="5" max="120" value="${esc(b.minutes || 15)}"> <span>${MIN}</span></div>
+    <div class="line"><span>${T("מה לנגן:", "What to play:")}</span> <input type="text" class="b-q" value="${esc(b.query || T("היום יום הולדת, יום הולדת שמח", "Happy Birthday song"))}" style="flex:1"> <button class="secondary small b-del" type="button">${T("מחיקה", "Delete")}</button></div>
   </div>`;
 }
 
@@ -134,15 +143,16 @@ async function load() {
   const ev = r.events || [];
   const dates = Object.fromEntries((r.holidays || []).map((h) => [h.key, h.date]));
   $("holidays").innerHTML = HOLIDAYS.map(([key, he, q]) => {
+    if (RINA_EN) { he = HOLIDAYS_EN[key][0]; q = HOLIDAYS_EN[key][1]; }
     const e = ev.find((x) => x.kind === "holiday" && x.holiday === key) || { enabled: false, days_before: 7, at_time: "11:00", minutes: 15, query: q };
     return `<div class="row hol" data-key="${key}">
       <div class="line"><input type="checkbox" class="h-on" id="h-${key}" ${e.enabled ? "checked" : ""}> <label for="h-${key}">${he}</label> <span class="when">${dates[key] ? "· " + fmtDate(dates[key]) : ""}</span></div>
-      <div class="line"><input type="number" class="h-days" min="0" max="30" value="${esc(e.days_before)}"> <span>ימים לפני, בשעה</span> <input type="time" class="h-time" value="${esc(e.at_time)}"> <span>למשך</span> <input type="number" class="h-min" min="5" max="120" value="${esc(e.minutes)}"> <span>דק׳</span></div>
-      <div class="line"><span>מה לנגן:</span> <input type="text" class="h-q" value="${esc(e.query)}" style="flex:1"></div>
+      <div class="line"><input type="number" class="h-days" min="0" max="30" value="${esc(e.days_before)}"> <span>${T("ימים לפני, בשעה", "days before, at")}</span> <input type="time" class="h-time" value="${esc(e.at_time)}"> <span>${T("למשך", "for")}</span> <input type="number" class="h-min" min="5" max="120" value="${esc(e.minutes)}"> <span>${MIN}</span></div>
+      <div class="line"><span>${T("מה לנגן:", "What to play:")}</span> <input type="text" class="h-q" value="${esc(e.query)}" style="flex:1"></div>
     </div>`;
   }).join("");
   const sh = ev.find((x) => x.kind === "shabbat");
-  $("sh-on").checked = !!(sh && sh.enabled); $("sh-min").value = sh ? sh.minutes : 30; $("sh-q").value = sh ? sh.query : "שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון";
+  $("sh-on").checked = !!(sh && sh.enabled); $("sh-min").value = sh ? sh.minutes : 30; $("sh-q").value = sh ? sh.query : SHABBAT_Q;
   $("weekly").innerHTML = ev.filter((x) => x.kind === "weekly").map(wkRow).join("");
   $("birthdays").innerHTML = ev.filter((x) => x.kind === "birthday").map(bdRow).join("");
 }
@@ -172,12 +182,12 @@ function collect() {
 
 async function save() {
   const ev = collect();
-  if (ev.find((e) => e.kind === "weekly" && (!e.name || !e.weekdays || !e.query))) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "בכל תוכן קבוע צריך שם, ימים ומה לנגן."; return; }
+  if (ev.find((e) => e.kind === "weekly" && (!e.name || !e.weekdays || !e.query))) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("בכל תוכן קבוע צריך שם, ימים ומה לנגן.", "Each weekly item needs a name, days and what to play."); return; }
   const bad = ev.find((e) => e.kind === "birthday" && (!e.name || !e.day));
-  if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "בכל יום הולדת צריך שם ותאריך."; return; }
-  $("saveMsg").className = "msg"; $("saveMsg").textContent = "שומר…";
-  try { await call({ mode: "save", events: ev }); $("saveMsg").className = "msg ok"; $("saveMsg").textContent = "נשמר. הטאבלט יקבל את השינוי תוך כמה דקות."; await load(); }
-  catch { $("saveMsg").className = "msg err"; $("saveMsg").textContent = "השמירה נכשלה. נסו שוב."; }
+  if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("בכל יום הולדת צריך שם ותאריך.", "Each birthday needs a name and a date."); return; }
+  $("saveMsg").className = "msg"; $("saveMsg").textContent = T("שומר…", "Saving…");
+  try { await call({ mode: "save", events: ev, lang: T("he", "en") }); $("saveMsg").className = "msg ok"; $("saveMsg").textContent = T("נשמר. הטאבלט יקבל את השינוי תוך כמה דקות.", "Saved. The tablet will get the change within a few minutes."); await load(); }
+  catch { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
 }
 
 $("enter").onclick = enter;
