@@ -28,6 +28,11 @@
   #langSwitch { float:left; font-size:15px; color:var(--accent); }
   [dir=ltr] #langSwitch { float:right; }
   [dir=ltr] .grid button { left:auto; right:4px; }
+  label.opt { display:flex; align-items:flex-start; gap:8px; font-weight:normal; margin:6px 0; }
+  label.opt input { width:auto; margin-top:6px; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; }
+  .row2 label { font-weight:normal; }
+  input[type=time], select { width:100%; font-size:18px; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
 </style>
 </head>
 <body>
@@ -66,6 +71,39 @@
       <button class="secondary" id="addContact" type="button" data-en="+ Contact">+ איש קשר</button>
       <button id="saveContacts" type="button" data-en="Save contacts">שמירת אנשי הקשר</button>
       <div class="msg" id="contactsMsg"></div>
+    </div>
+    <div class="card" id="talkCard">
+      <label data-en="How Rina talks">איך רינה מדברת</label>
+      <p class="sub" style="margin:4px 0 8px" data-en="Only answer when spoken to, or also speak up by herself when something matters. Medication reminders and holiday music work either way.">רק לענות כשפונים אליה, או גם לפנות בעצמה כשיש משהו חשוב. תזכורות התרופות ומוזיקת החגים עובדות בכל מקרה.</p>
+      <label class="opt"><input type="radio" name="talkMode" value="responsive"> <span data-en="Responsive: answers only when spoken to">רק עונה: מדברת רק כשפונים אליה</span></label>
+      <label class="opt"><input type="radio" name="talkMode" value="proactive"> <span data-en="Proactive: also starts a conversation by herself">יוזמת: גם פונה בעצמה כשיש משהו חשוב</span></label>
+      <div id="talkMore">
+        <p class="sub" style="margin:12px 0 4px" data-en="What she speaks up about:">על מה היא פונה:</p>
+        <label class="opt"><input type="checkbox" data-topic="morning"> <span data-en="Morning hello: day, date, weather and today's calendar (from 08:00)">בוקר טוב: היום, התאריך, מזג האוויר והיומן של היום (מ-8:00)</span></label>
+        <label class="opt"><input type="checkbox" data-topic="calendar"> <span data-en="Calendar: an hour before an appointment, and in the evening for tomorrow">יומן: שעה לפני תור, ובערב על מה שיש מחר</span></label>
+        <label class="opt"><input type="checkbox" data-topic="whatsapp"> <span data-en="WhatsApp from family not read for over an hour">הודעת וואטסאפ ממשפחה שלא נקראה יותר משעה</span></label>
+        <label class="opt"><input type="checkbox" data-topic="weather"> <span data-en="Weather warnings: heat, heavy rain, storm">אזהרות מזג אוויר: חום, גשם חזק, סערה</span></label>
+        <label class="opt"><input type="checkbox" data-topic="quiet_check"> <span data-en="Quiet morning: if nobody spoke with her by the time below, she asks if all is well, and if there is no answer twice, the family gets a WhatsApp">בוקר שקט: אם עד השעה למטה אף אחד לא דיבר איתה, היא שואלת אם הכל בסדר, ואם אין תשובה פעמיים, נשלח וואטסאפ למשפחה</span></label>
+        <label class="opt"><input type="checkbox" data-topic="summary"> <span data-en="Daily summary on WhatsApp to the family (she hears nothing)">סיכום יומי בוואטסאפ למשפחה (היא לא שומעת כלום)</span></label>
+        <div class="row2">
+          <label><span data-en="Quiet morning check at">בדיקת בוקר שקט בשעה</span><input type="time" id="checkBy"></label>
+          <label><span data-en="Daily summary at">סיכום יומי בשעה</span><input type="time" id="summaryAt"></label>
+        </div>
+        <label for="notifyName" style="margin-top:8px" data-en="Family messages go to (a WhatsApp contact above)">הודעות למשפחה נשלחות אל (איש קשר מהרשימה למעלה)</label>
+        <input id="notifyName" type="text" placeholder="אורנה">
+        <div class="row2">
+          <label><span data-en="Most times a day">לכל היותר פעמים ביום</span><select id="maxPerDay"></select></label>
+          <label class="opt" style="align-self:end"><input type="checkbox" id="askFirst"> <span data-en="Asks first (&quot;I have something to tell you, want to hear?&quot;)">שואלת קודם ("יש לי משהו לספר לך, רוצה לשמוע?")</span></label>
+        </div>
+        <p class="sub" style="margin:12px 0 4px" data-en="Quiet hours (besides night mode, 22:00 to 06:00):">שעות שקט (מעבר למצב לילה, 22:00 עד 06:00):</p>
+        <div class="row2">
+          <label><span data-en="From">מ-</span><input type="time" id="quietFrom"></label>
+          <label><span data-en="To">עד</span><input type="time" id="quietTo"></label>
+        </div>
+        <p class="sub" style="margin:8px 0 0" data-en="By voice: &quot;Rina, don't disturb me today&quot; keeps her quiet until tomorrow.">בקול: "רינה, אל תפריעי לי היום" משתיקה אותה עד מחר.</p>
+      </div>
+      <button id="saveTalk" type="button" data-en="Save">שמירה</button>
+      <div class="msg" id="talkMsg"></div>
     </div>
     <div class="card">
       <label data-en="Code and link">הקוד והקישור</label>
@@ -109,7 +147,7 @@ async function enter() {
   }
 }
 
-function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); }
+function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); loadTalk(); }
 
 // Resize on the phone (long side 1920px, JPEG) so uploads are small and EXIF (incl. location) is dropped.
 async function prepare(file) {
@@ -206,6 +244,37 @@ $("saveContacts").onclick = async () => {
   } catch { $("contactsMsg").className = "msg err"; $("contactsMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
 };
 
+// "איך רינה מדברת": responsive only, or proactive with topics (saved in the tablet's settings on the server).
+const TALK_DEFAULTS = { mode: "responsive", topics: { morning: true, calendar: true, whatsapp: true, weather: true, quiet_check: true, summary: false },
+  max_per_day: 4, quiet_from: "14:00", quiet_to: "16:00", ask_first: true, notify: "אורנה", check_by: "11:00", summary_at: "20:00" };
+for (let i = 1; i <= 10; i++) $("maxPerDay").insertAdjacentHTML("beforeend", `<option value="${i}">${i}</option>`);
+function talkShowMore() { $("talkMore").hidden = !document.querySelector('input[name=talkMode][value=proactive]').checked; }
+document.querySelectorAll("input[name=talkMode]").forEach((r) => r.onchange = talkShowMore);
+function fillTalk(p) {
+  const v = { ...TALK_DEFAULTS, ...(p || {}), topics: { ...TALK_DEFAULTS.topics, ...((p && p.topics) || {}) } };
+  // Saved before, but never as proactive: show the suggested topics, not all-off.
+  if (!p || !p.topics) v.topics = { ...TALK_DEFAULTS.topics };
+  document.querySelector(`input[name=talkMode][value=${v.mode === "proactive" ? "proactive" : "responsive"}]`).checked = true;
+  document.querySelectorAll("[data-topic]").forEach((c) => c.checked = !!v.topics[c.dataset.topic]);
+  $("maxPerDay").value = String(v.max_per_day); $("askFirst").checked = v.ask_first !== false;
+  $("quietFrom").value = v.quiet_from || ""; $("quietTo").value = v.quiet_to || "";
+  $("notifyName").value = v.notify || ""; $("checkBy").value = v.check_by || "11:00"; $("summaryAt").value = v.summary_at || "20:00";
+  talkShowMore();
+}
+async function loadTalk() { fillTalk(null); try { const r = await callEvents({ mode: "talk_get" }); fillTalk(r.proactive); } catch {} }
+$("saveTalk").onclick = async () => {
+  const topics = {}; document.querySelectorAll("[data-topic]").forEach((c) => topics[c.dataset.topic] = c.checked);
+  const proactive = { mode: document.querySelector("input[name=talkMode]:checked")?.value || "responsive", topics,
+    max_per_day: Number($("maxPerDay").value), ask_first: $("askFirst").checked, quiet_from: $("quietFrom").value, quiet_to: $("quietTo").value,
+    notify: $("notifyName").value.trim(), check_by: $("checkBy").value, summary_at: $("summaryAt").value };
+  $("talkMsg").className = "msg"; $("talkMsg").textContent = T("שומר…", "Saving…");
+  try {
+    const r = await callEvents({ mode: "talk_save", proactive, by: name });
+    fillTalk(r.proactive);
+    $("talkMsg").className = "msg ok";
+    $("talkMsg").textContent = T("נשמר. הטאבלט יקבל את זה תוך כמה דקות.", "Saved. The tablet will pick it up within a few minutes.");
+  } catch { $("talkMsg").className = "msg err"; $("talkMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
+};
 const site = location.origin + location.pathname.replace(/[^/]*$/, "");
 $("copyLink").onclick = async () => {
   const link = site + "#k=" + encodeURIComponent(code);
