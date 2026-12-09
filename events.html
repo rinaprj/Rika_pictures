@@ -16,7 +16,7 @@
   a { color: var(--accent); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
   label { font-weight:600; }
-  input[type=text], input[type=time], input[type=number], input[type=date] { font-size:17px; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  input[type=text], input[type=time], input[type=number], input[type=date], select { font-size:17px; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
   input[type=number] { width: 4.5em; }
   input[type=text] { width: 100%; }
   button { display:block; width:100%; font-size:19px; font-weight:600; padding:14px; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; margin-top:12px; }
@@ -38,7 +38,7 @@
 <main>
   <a href="#" id="langSwitch">English</a>
   <h1 data-en="Personal content">תוכן אישי</h1>
-  <p class="sub" data-en-html="A fixed weekly program, and music before holidays, before Shabbat and on birthdays. You can also change this on the tablet, in Family settings. Rina never interrupts a conversation and doesn't play at night. <a href=&quot;./&quot;>Photos</a> · <a href=&quot;meds.html&quot;>Medications</a>">תוכנית קבועה בשבוע, ומוזיקה לפני חגים, לפני שבת וביום הולדת. אפשר לשנות גם בטאבלט, בהגדרות משפחה. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
+  <p class="sub" data-en-html="A fixed weekly program, and music before holidays, before Shabbat and on birthdays. Family or a therapist can set this from anywhere with this link. Rina never interrupts a conversation and doesn't play at night. <a href=&quot;./&quot;>Photos</a> · <a href=&quot;meds.html&quot;>Medications</a>">תוכנית קבועה בשבוע, ומוזיקה לפני חגים, לפני שבת וביום הולדת. המשפחה או מטפל/ת יכולים להגדיר את זה מכל מקום, דרך הקישור הזה. רינה לא קוטעת שיחה ולא מנגנת בלילה. <a href="./">תמונות</a> · <a href="meds.html">תרופות</a></p>
 
   <section class="card" id="login">
     <label for="code" data-en="Family code">קוד המשפחה</label>
@@ -128,11 +128,20 @@ function wkRow(w) {
   </div>`;
 }
 
+const MONTHS = RINA_EN
+  ? ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  : ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+
+// Birthday date = day + month (what Rina needs every year) + an optional birth year.
+// The server keeps day as "MM-DD" and the year separately (0 = unknown), so the year no longer resets.
 function bdRow(b) {
-  const day = b.day ? `2000-${b.day}` : "";
+  const m = +(b.day || "").slice(0, 2) || 0, d = +(b.day || "").slice(3) || 0;
+  const dayOpts = `<option value="">${T("יום", "Day")}</option>` + Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${d === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("");
+  const monOpts = `<option value="">${T("חודש", "Month")}</option>` + MONTHS.map((n, i) => `<option value="${i + 1}" ${m === i + 1 ? "selected" : ""}>${n}</option>`).join("");
   return `<div class="row bd">
     <div class="line"><input type="checkbox" class="b-on" ${b.enabled !== false ? "checked" : ""}> <input type="text" class="b-name" placeholder="${T("של מי (למשל ריקה)", "Whose (e.g. Grandma)")}" value="${esc(b.name)}" style="flex:1"></div>
-    <div class="line"><span>${T("תאריך", "Date")}</span> <input type="date" class="b-day" value="${esc(day)}"> <span>${T("בשעה", "At")}</span> <input type="time" class="b-time" value="${esc(b.at_time || "09:00")}"> <span>${T("למשך", "for")}</span> <input type="number" class="b-min" min="5" max="120" value="${esc(b.minutes || 15)}"> <span>${MIN}</span></div>
+    <div class="line"><span>${T("תאריך", "Date")}</span> <select class="b-d">${dayOpts}</select> <select class="b-m">${monOpts}</select> <span>${T("שנת לידה", "Birth year")}</span> <input type="number" class="b-y" min="1900" max="${new Date().getFullYear()}" placeholder="${T("לא חובה", "optional")}" value="${b.year ? esc(b.year) : ""}" style="width:6em"></div>
+    <div class="line"><span>${T("בשעה", "At")}</span> <input type="time" class="b-time" value="${esc(b.at_time || "09:00")}"> <span>${T("למשך", "for")}</span> <input type="number" class="b-min" min="5" max="120" value="${esc(b.minutes || 15)}"> <span>${MIN}</span></div>
     <div class="line"><span>${T("מה לנגן:", "What to play:")}</span> <input type="text" class="b-q" value="${esc(b.query || T("היום יום הולדת, יום הולדת שמח", "Happy Birthday song"))}" style="flex:1"> <button class="secondary small b-del" type="button">${T("מחיקה", "Delete")}</button></div>
   </div>`;
 }
@@ -172,9 +181,10 @@ function collect() {
   }));
   out.push({ kind: "shabbat", enabled: $("sh-on").checked, minutes: +$("sh-min").value, query: $("sh-q").value.trim() });
   document.querySelectorAll(".bd").forEach((el) => {
-    const d = el.querySelector(".b-day").value;
+    const dd = +el.querySelector(".b-d").value, mm = +el.querySelector(".b-m").value;
+    const ok = dd && mm && dd <= new Date(2000, mm, 0).getDate(); // 29 Feb allowed
     out.push({ kind: "birthday", enabled: el.querySelector(".b-on").checked, name: el.querySelector(".b-name").value.trim(),
-      day: d ? d.slice(5) : "", at_time: el.querySelector(".b-time").value, minutes: +el.querySelector(".b-min").value,
+      day: ok ? String(mm).padStart(2, "0") + "-" + String(dd).padStart(2, "0") : "", year: +el.querySelector(".b-y").value || 0, at_time: el.querySelector(".b-time").value, minutes: +el.querySelector(".b-min").value,
       query: el.querySelector(".b-q").value.trim() });
   });
   return out;
@@ -184,7 +194,7 @@ async function save() {
   const ev = collect();
   if (ev.find((e) => e.kind === "weekly" && (!e.name || !e.weekdays || !e.query))) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("בכל תוכן קבוע צריך שם, ימים ומה לנגן.", "Each weekly item needs a name, days and what to play."); return; }
   const bad = ev.find((e) => e.kind === "birthday" && (!e.name || !e.day));
-  if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("בכל יום הולדת צריך שם ותאריך.", "Each birthday needs a name and a date."); return; }
+  if (bad) { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("בכל יום הולדת צריך שם, יום וחודש (ותאריך שקיים בלוח).", "Each birthday needs a name, a day and a month (a real date)."); return; }
   $("saveMsg").className = "msg"; $("saveMsg").textContent = T("שומר…", "Saving…");
   try { await call({ mode: "save", events: ev, lang: T("he", "en") }); $("saveMsg").className = "msg ok"; $("saveMsg").textContent = T("נשמר. הטאבלט יקבל את השינוי תוך כמה דקות.", "Saved. The tablet will get the change within a few minutes."); await load(); }
   catch { $("saveMsg").className = "msg err"; $("saveMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
