@@ -105,6 +105,16 @@
       <button id="saveTalk" type="button" data-en="Save">שמירה</button>
       <div class="msg" id="talkMsg"></div>
     </div>
+    <div class="card" id="buttonsCard">
+      <label data-en="Big buttons">כפתורים גדולים</label>
+      <p class="sub" style="margin:4px 0 8px" data-en-html="For someone who finds talking or tapping hard (Parkinson's, tremor, a weak voice). A row of 4 big colored buttons appears under the photos, and the same 4 buttons work on a small Bluetooth button box next to the tablet. One press, one action.<br>Which key on the box is which button is taught once on the tablet: Family settings → Buttons → Teach the buttons.">למי שקשה לו לדבר או ללחוץ במדויק (פרקינסון, רעד, קול חלש). מתחת לתמונות מופיעה שורה של 4 כפתורים גדולים וצבעוניים, ואותם 4 כפתורים עובדים גם בקופסת כפתורים קטנה בבלוטות' ליד הטאבלט. לחיצה אחת, פעולה אחת.<br>
+      איזה מקש בקופסה הוא איזה כפתור מלמדים פעם אחת בטאבלט: הגדרות משפחה ← כפתורים ← ללמד את הכפתורים.</p>
+      <label class="opt"><input type="checkbox" id="btnOn"> <span data-en="Show the buttons">להציג את הכפתורים</span></label>
+      <div id="btnKeys"></div>
+      <label class="opt"><input type="checkbox" id="btnHold"> <span data-en="Help needs the button held for 1.5 seconds (so a shaky tap doesn't call the family)">"עזרה" רק בהחזקה של שנייה וחצי (כדי שלחיצה רועדת לא תזעיק את המשפחה)</span></label>
+      <button id="saveButtons" type="button" data-en="Save">שמירה</button>
+      <div class="msg" id="buttonsMsg"></div>
+    </div>
     <div class="card">
       <label data-en="Code and link">הקוד והקישור</label>
       <p class="sub" style="margin:4px 0 8px" data-en="A personal link that signs in by itself, no code to type. Bookmark it (it contains the code, don't send it to strangers).">קישור אישי שנכנס לבד, בלי להקליד קוד. שמרו אותו במועדפים (הוא כולל את הקוד, אל תשלחו אותו לזרים).</p>
@@ -147,7 +157,7 @@ async function enter() {
   }
 }
 
-function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); loadTalk(); }
+function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); loadTalk(); loadButtons(); }
 
 // Resize on the phone (long side 1920px, JPEG) so uploads are small and EXIF (incl. location) is dropped.
 async function prepare(file) {
@@ -274,6 +284,47 @@ $("saveTalk").onclick = async () => {
     $("talkMsg").className = "msg ok";
     $("talkMsg").textContent = T("נשמר. הטאבלט יקבל את זה תוך כמה דקות.", "Saved. The tablet will pick it up within a few minutes.");
   } catch { $("talkMsg").className = "msg err"; $("talkMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
+};
+// "כפתורים גדולים": 4 buttons under the photos (and on a Bluetooth box), each with one fixed action.
+const BTN_COLORS = ["#2E7D32", "#1565C0", "#EF6C00", "#C62828"];
+const BTN_ACTIONS = [["talk", "לדבר עם רינה", "Talk to Rina"], ["call", "להתקשר ל…", "Call…"], ["music", "מוזיקה (שוב לחיצה עוצרת)", "Music (press again to stop)"],
+  ["ask", "שאלה קבועה לרינה", "A fixed question to Rina"], ["help", "עזרה (קריאת חירום)", "Help (emergency call)"], ["stop", "עצור (גם מנתק שיחה)", "Stop (also hangs up a call)"], ["none", "כלום", "Nothing"]];
+const BTN_DEFAULT = { enabled: false, hold_help: true, keys: [{ action: "talk" }, { action: "call" }, { action: "music" }, { action: "help" }] };
+const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function btnRow(k, i) {
+  const opts = BTN_ACTIONS.map(([v, he, en]) => `<option value="${v}"${k.action === v ? " selected" : ""}>${esc(T(he, en))}</option>`).join("");
+  return `<div class="btnkey" style="border-inline-start:10px solid ${BTN_COLORS[i]};padding:6px 10px;margin:8px 0">
+    <label>${T("כפתור", "Button")} ${i + 1}<select class="b-act">${opts}</select></label>
+    <label class="b-name-l">${T("למי להתקשר (שם מרשימת אנשי הקשר)", "Whom to call (a name from the contacts)")}<input class="b-name" type="text" value="${esc(k.name)}" placeholder="${T("אורנה", "Sarah")}"></label>
+    <label class="b-text-l"><span class="b-text-t"></span><input class="b-text" type="text" value="${esc(k.text)}"></label></div>`;
+}
+function btnShow() {
+  document.querySelectorAll(".btnkey").forEach((el) => {
+    const a = el.querySelector(".b-act").value;
+    el.querySelector(".b-name-l").hidden = a !== "call";
+    el.querySelector(".b-text-l").hidden = a !== "music" && a !== "ask";
+    el.querySelector(".b-text-t").textContent = a === "music" ? T("איזו מוזיקה (ריק = מה שהיא אוהבת)", "What music (empty = what she likes)") : T("מה לשאול את רינה, למשל: מה יש לי היום?", "What to ask Rina, e.g. What do I have today?");
+  });
+}
+function fillButtons(b) {
+  const v = { ...BTN_DEFAULT, ...(b || {}) };
+  $("btnOn").checked = !!v.enabled; $("btnHold").checked = v.hold_help !== false;
+  $("btnKeys").innerHTML = [0, 1, 2, 3].map((i) => btnRow({ ...BTN_DEFAULT.keys[i], ...((v.keys || [])[i] || {}) }, i)).join("");
+  btnShow();
+}
+$("btnKeys").onchange = btnShow;
+async function loadButtons() { fillButtons(null); try { const r = await callEvents({ mode: "buttons_get" }); fillButtons(r.buttons); } catch {} }
+$("saveButtons").onclick = async () => {
+  const keys = [...document.querySelectorAll(".btnkey")].map((el) => ({ action: el.querySelector(".b-act").value, name: el.querySelector(".b-name").value.trim(), text: el.querySelector(".b-text").value.trim() }));
+  const noName = keys.findIndex((k) => k.action === "call" && !k.name);
+  if (noName >= 0) { $("buttonsMsg").className = "msg err"; $("buttonsMsg").textContent = T(`בכפתור ${noName + 1} חסר למי להתקשר.`, `Button ${noName + 1}: whom to call is missing.`); return; }
+  $("buttonsMsg").className = "msg"; $("buttonsMsg").textContent = T("שומר…", "Saving…");
+  try {
+    const r = await callEvents({ mode: "buttons_save", buttons: { enabled: $("btnOn").checked, hold_help: $("btnHold").checked, keys }, by: name });
+    fillButtons(r.buttons);
+    $("buttonsMsg").className = "msg ok";
+    $("buttonsMsg").textContent = T("נשמר. הטאבלט יקבל את זה תוך כמה דקות.", "Saved. The tablet will pick it up within a few minutes.");
+  } catch { $("buttonsMsg").className = "msg err"; $("buttonsMsg").textContent = T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again."); }
 };
 const site = location.origin + location.pathname.replace(/[^/]*$/, "");
 $("copyLink").onclick = async () => {
