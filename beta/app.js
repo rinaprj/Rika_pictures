@@ -139,6 +139,7 @@ function route() {
   if (h === "admin" || h === "tablets") return S.admin ? vTablets() : vAdminLogin();
   if (h === "words") return S.admin ? vWords() : vAdminLogin();
   if (h === "staff") return S.admin ? vStaff() : vAdminLogin();
+  if (h === "requests") return S.admin ? vRequests() : vAdminLogin();
   if ((h === "tech" || h === "adoption") && !asAdmin()) { location.hash = "#home"; return; }
   if (S.admin && !S.tablet) { location.hash = "#tablets"; return; }
   if (!S.code && !asAdmin()) return vLogin();
@@ -351,6 +352,40 @@ async function vStaff() {
   };
 }
 
+// Nirdi list: bugs and requests that people told Rina, from every tablet. Staff mark them handled.
+async function vRequests() {
+  $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
+    <a class="pill" href="#tablets" style="text-decoration:none">${T("כל הטאבלטים", "All tablets")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button></div></header>
+    <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("רשימת נירדי", "Nirdi list")}</h1>
+    <p>${T("תקלות ובקשות שאמרו לרינה בכל הטאבלטים (״רינה, תרשמי ברשימת נירדי ש…״). כל פריט מגיע לכאן מיד.", "Bugs and requests people told Rina on every tablet (“Rina, put on the Nirdi list that…”). Each item arrives here right away.")}</p></div>
+    <div class="card" style="padding:6px 20px" id="rl"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card"><h2>${T("גם בוואטסאפ", "Also on WhatsApp")}</h2>
+      <p class="lead">${T("מספר וואטסאפ של צוות Nirdi. כל פריט חדש נשלח אליו גם מהוואטסאפ של הטאבלט. ריק = רק כאן.", "A Nirdi staff WhatsApp number. Each new item is also sent to it from the tablet's WhatsApp. Empty = only here.")}</p>
+      <div class="row2"><div class="field"><label for="rw">${T("מספר עם קידומת מדינה", "Number with country code")}</label><input id="rw" dir="ltr" inputmode="tel" placeholder="972501234567"></div><div style="display:flex;align-items:flex-end"><button class="btn coral" id="rws">${T("שמירה", "Save")}</button></div></div>
+      <div class="msg" id="rwm"></div></div></div>`;
+  $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+  let r;
+  const load = async () => {
+    try { r = await consoleApi({ mode: "requests" }); } catch { $("#rl").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+    $("#rw").value = r.whatsapp || "";
+    const items = r.requests || [];
+    const open = items.filter((x) => !x.done_at), done = items.filter((x) => x.done_at);
+    const row = (x) => `<div class="person"><div class="nm"><b>${esc(x.text)}</b><div class="chips"><span class="chip">${esc(x.tablet_name || "—")}</span>${x.by ? `<span class="chip">${esc(x.by)}</span>` : ""}<span class="chip">${esc(ago(x.at))}</span>${x.done_at ? `<span class="chip on">${T("טופל", "Handled")}${x.done_by ? " · " + esc(x.done_by) : ""}</span>` : ""}</div></div>
+      <button class="btn quiet" data-id="${x.id}" data-done="${x.done_at ? "0" : "1"}" style="min-height:40px;padding:6px 14px">${x.done_at ? T("לפתוח שוב", "Reopen") : T("טופל", "Handled")}</button></div>`;
+    $("#rl").innerHTML = (open.length ? open.map(row).join("") : `<div class="empty">${T("אין פריטים פתוחים.", "Nothing open.")}</div>`) +
+      (done.length ? `<div class="sec" style="margin:14px 0 4px">${T("טופלו", "Handled")}</div>` + done.slice(0, 50).map(row).join("") : "");
+    $$("[data-id]").forEach((b) => b.onclick = async () => {
+      try { await consoleApi({ mode: "request_done", id: Number(b.dataset.id), done: b.dataset.done === "1" }); await load(); } catch { toast(FAILED(), true); }
+    });
+  };
+  await load();
+  $("#rws").onclick = async () => {
+    const m = $("#rwm");
+    try { const x = await consoleApi({ mode: "nirdi_whatsapp", whatsapp: $("#rw").value }); $("#rw").value = x.whatsapp || ""; m.className = "msg ok"; m.textContent = T("נשמר. הטאבלטים יקבלו את זה תוך כמה דקות.", "Saved. Tablets get it within a few minutes."); }
+    catch (err) { m.className = "msg err"; m.textContent = err.message === "bad_phone" ? T("מספר לא תקין.", "Invalid number.") : FAILED(); }
+  };
+}
+
 function signOutAdmin(expired) {
   if (S.admin) fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json", "x-rina-admin": S.admin }, body: '{"mode":"logout"}' }).catch(() => {});
   S.admin = ""; S.tablet = ""; S.info = null; S.data = {};
@@ -362,12 +397,13 @@ function signOutAdmin(expired) {
 async function vTablets() {
   S.tablet = ""; store.set("nirdi-tablet", ""); S.info = null; S.data = {};
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
-    <a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><a class="pill" href="#staff" style="text-decoration:none">${T("צוות", "Staff")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
+    <a class="pill" href="#requests" style="text-decoration:none">${T("רשימת נירדי", "Nirdi list")}</a><a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><a class="pill" href="#staff" style="text-decoration:none">${T("צוות", "Staff")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
     <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("כל הטאבלטים", "All tablets")}</h1><p>${T("לוחצים על טאבלט כדי לפתוח את ההגדרות שלו, בדיוק כמו שהמשפחה רואה.", "Tap a tablet to open its settings, exactly as its family sees them.")}</p></div>
     <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div>
     <div class="sec">${T("לכל הטאבלטים", "For all tablets")}</div>
     <div class="card" style="padding:6px 20px">
-      <a class="sw" href="#words" style="text-decoration:none;align-items:center;border-top:0">${icon("i-spark")}<div class="t"><b>${T("הגייה של שמות ומילים", "How names and words are pronounced")}</b><span>${T("רשימה אחת לכל הטאבלטים, רק לצוות. הוספה, תיקון, מחיקה והיסטוריה.", "One list for every tablet, staff only. Add, fix, delete, history.")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
+      <a class="sw" href="#requests" style="text-decoration:none;align-items:center;border-top:0">${icon("i-spark")}<div class="t"><b>${T("רשימת נירדי: תקלות ובקשות", "Nirdi list: bugs and requests")}</b><span>${T("מה שאמרו לרינה בכל הטאבלטים, לטיפול הצוות", "What people told Rina on every tablet, for the team to handle")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
+      <a class="sw" href="#words" style="text-decoration:none;align-items:center">${icon("i-spark")}<div class="t"><b>${T("הגייה של שמות ומילים", "How names and words are pronounced")}</b><span>${T("רשימה אחת לכל הטאבלטים, רק לצוות. הוספה, תיקון, מחיקה והיסטוריה.", "One list for every tablet, staff only. Add, fix, delete, history.")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
       <a class="sw" href="#staff" style="text-decoration:none;align-items:center">${icon("i-people")}<div class="t"><b>${T("צוות Nirdi", "Nirdi staff")}</b><span>${T("מי יכול להיכנס למסוף", "Who can sign in to the console")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
     </div></div>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
