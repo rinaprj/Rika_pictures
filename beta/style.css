@@ -247,3 +247,6 @@ code.sql{display:block;direction:ltr;text-align:left;background:#2b1a2e;color:#f
 a.staff{display:block;padding:10px 14px;margin-top:18px;font-size:13px;color:var(--muted);text-decoration:none}
 a.staff:hover{text-decoration:underline;background:none}
 .side a.staff{display:block;margin-top:18px;font-weight:400;font-size:13px;color:var(--muted)}
+.top .in{flex-wrap:wrap;row-gap:8px}
+.top .pill{white-space:nowrap}
+@media (max-width:520px){.top .pill{font-size:13px;padding:3px 10px}}
