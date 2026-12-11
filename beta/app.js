@@ -119,6 +119,10 @@ function health(iso) {
 const displayName = () => S.info?.name || T("הטאבלט", "the tablet");
 
 // ---------- navigation ----------
+// Small link for Nirdi staff to the console (sign-in by email). Families never need it.
+const CONSOLE_LINK = () => asAdmin()
+  ? `<a href="#tablets" class="staff">${T("← כל הטאבלטים (Nirdi)", "← All tablets (Nirdi)")}</a>`
+  : `<a href="#admin" class="staff">${T("כניסת צוות Nirdi", "Nirdi staff sign-in")}</a>`;
 const NAV = () => [
   ["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשי קשר וחירום", "Contacts & emergency"), "i-people"],
   ["meds", T("תרופות", "Medications"), "i-pill"], ["schedule", T("תוכן אישי", "Personal content"), "i-cal"],
@@ -165,7 +169,7 @@ function shell(active) {
     <button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button>
   </div></header>
   <div class="wrap">
-    <nav class="side">${NAV().map(([k, t, i], n) => (n === 5 ? "<hr>" : "") + `<a href="#${k}" class="${k === active ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>
+    <nav class="side">${NAV().map(([k, t, i], n) => (n === 5 ? "<hr>" : "") + `<a href="#${k}" class="${k === active ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}${CONSOLE_LINK()}</nav>
     <main><div id="view"></div><div id="saveHost"></div></main>
   </div>
   <nav class="tabs">${TABS().map(([k, t, i]) => `<a href="#${k}" class="${(k === active || (k === "more" && ["schedule", "rina", "account", "more", "tech", "adoption"].includes(active))) ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>`;
@@ -814,7 +818,8 @@ function vMore(v) {
     ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}
     ${asAdmin() ? row("adoption", "i-spark", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), T("כמה ואיך משתמשים ברינה, יום אחרי יום", "How much and how Rina is used, day by day")) : ""}
     ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}</div>
-    <button class="btn quiet block" onclick="setLang('${EN ? "he" : "en"}')">${EN ? "עברית" : "English"}</button>`;
+    <button class="btn quiet block" onclick="setLang('${EN ? "he" : "en"}')">${EN ? "עברית" : "English"}</button>
+    <div style="text-align:center;margin-top:18px">${CONSOLE_LINK()}</div>`;
   $(".sw", v).style.borderTop = "0";
 }
 
