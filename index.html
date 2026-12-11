@@ -52,6 +52,7 @@
   </section>
 
   <section id="app" hidden>
+    <div class="card" id="whichTablet" hidden style="padding:10px 16px"><b data-en="Tablet:">הטאבלט:</b> <span id="tabletName"></span></div>
     <div class="card">
       <input id="files" type="file" accept="image/*" multiple hidden>
       <label class="pick" for="files" data-en="Choose photos">בחירת תמונות</label>
@@ -148,16 +149,19 @@ async function enter() {
   code = $("code").value.trim().toUpperCase(); name = $("name").value.trim();
   $("loginMsg").textContent = T("בודק…", "Checking…"); $("loginMsg").className = "msg";
   try {
-    await call({ mode: "check" });
+    const r = await call({ mode: "check" });
     store.set("rina-code", code); store.set("rina-name", name);
-    show();
+    show(r);
   } catch (e) {
     $("loginMsg").textContent = e.message === "wrong_code" ? T("הקוד לא נכון. בדקו אותו מול מי ששלח לכם.", "Wrong code. Check it with whoever sent it to you.") : T("אין חיבור כרגע. נסו שוב.", "No connection right now. Try again.");
     $("loginMsg").className = "msg err";
   }
 }
 
-function show() { $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); loadTalk(); loadButtons(); }
+function show(r) {
+  // Which tablet this link belongs to (e.g. Rika's or the test tablet).
+  if (r && r.name) { $("tabletName").textContent = r.name; $("whichTablet").hidden = false; }
+  $("login").hidden = true; $("app").hidden = false; loadRecent(); loadContacts(); loadTalk(); loadButtons(); }
 
 // Resize on the phone (long side 1920px, JPEG) so uploads are small and EXIF (incl. location) is dropped.
 async function prepare(file) {
