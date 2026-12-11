@@ -1004,6 +1004,20 @@ async function vAdoption(v, days) {
 // ======================================================================
 // Nirdi console: ONE pronunciation list for every tablet (staff only, with history)
 // ======================================================================
+// ▶ in the console: the browser's own Hebrew voice says the spelling the tablet uses. Close to the
+// tablet's voice (Google, on the tablet) but not identical; the tablet's own ▶ is the final check.
+function sayLikeTablet(say) {
+  const ss = window.speechSynthesis;
+  if (!ss) { toast(T("הדפדפן הזה לא יודע להקריא.", "This browser can't read aloud."), true); return; }
+  const go = () => {
+    const vs = ss.getVoices(), lang = EN ? "en" : "he";
+    const v = vs.find((x) => x.lang?.toLowerCase().startsWith(lang) && /google/i.test(x.name)) || vs.find((x) => x.lang?.toLowerCase().startsWith(lang));
+    if (!v && !EN) toast(T("אין בדפדפן הזה קול עברי. נסו ב-Chrome או Safari.", "No Hebrew voice in this browser. Try Chrome or Safari."), true);
+    const u = new SpeechSynthesisUtterance(say); u.lang = EN ? "en-US" : "he-IL"; if (v) u.voice = v; u.rate = 0.9;
+    ss.cancel(); ss.speak(u);
+  };
+  if (ss.getVoices().length) go(); else { ss.onvoiceschanged = () => { ss.onvoiceschanged = null; go(); }; setTimeout(go, 600); }
+}
 async function vWords() {
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
     <a class="pill" href="#tablets" style="text-decoration:none">${T("כל הטאבלטים", "All tablets")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button></div></header>
@@ -1012,8 +1026,8 @@ async function vWords() {
     <div class="card"><h2>${T("מילה חדשה או תיקון", "New word or a fix")}</h2>
       <div class="row2"><div class="field"><label for="ww">${T("המילה", "The word")}</label><input id="ww" placeholder="${T("למשל ריקה", "e.g. Siobhan")}"></div>
       <div class="field"><label for="ws">${T("איך להגיד אותה", "How to say it")}</label><input id="ws" dir="ltr" placeholder="${T("למשל Rika", "e.g. Shiv-awn")}"></div></div>
-      <button class="btn coral" id="wsave">${T("שמירה לכל הטאבלטים", "Save for all tablets")}</button>
-      <p class="lead" style="margin:10px 0 0">${T("הטאבלטים מקבלים את הרשימה תוך כמה דקות. כדי לשמוע, לוחצים ▶ בהגדרות הטאבלט.", "Tablets get the list within a few minutes. To hear a word, tap ▶ in the tablet's settings.")}</p></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn quiet" id="wplay">▶ ${T("לשמוע לפני שמירה", "Hear before saving")}</button><button class="btn coral" id="wsave">${T("שמירה לכל הטאבלטים", "Save for all tablets")}</button></div>
+      <p class="lead" style="margin:10px 0 0">${T("▶ כאן משמיע בקול של הדפדפן, קרוב לקול של רינה אבל לא זהה. הבדיקה הסופית: ▶ בהגדרות הטאבלט. הטאבלטים מקבלים את הרשימה תוך כמה דקות.", "▶ here uses the browser's voice: close to Rina's but not identical. Final check: ▶ in the tablet's settings. Tablets get the list within a few minutes.")}</p></div>
     <div class="card" id="pend" style="display:none"></div>
     <div class="card" style="padding:6px 20px" id="wl"><div class="empty"><span class="spin"></span></div></div>
     <div class="card" id="del" style="display:none"></div>
@@ -1030,14 +1044,15 @@ async function vWords() {
     try { words = (await consoleApi({ mode: "pron_list" })).words || []; } catch { $("#wl").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
     const live = words.filter((w) => !w.deleted && !w.pending), pend = words.filter((w) => w.pending && !w.deleted), gone = words.filter((w) => w.deleted);
     $("#wl").innerHTML = `<div class="sec" style="margin-top:12px">${T(`ברשימה (${live.length})`, `On the list (${live.length})`)}</div>` + (live.map((w) => rowHtml(w,
-      `<button class="ibtn" data-edit="${esc(w.word)}" aria-label="${T("תיקון", "Edit")}">✎</button><button class="ibtn" data-del="${esc(w.word)}" aria-label="${T("מחיקה", "Delete")}">✕</button>`)).join("") || `<div class="empty">${T("אין מילים.", "No words.")}</div>`);
+      `<button class="ibtn" data-play="${esc(w.say)}" aria-label="${T("השמעה", "Play")}">▶</button><button class="ibtn" data-edit="${esc(w.word)}" aria-label="${T("תיקון", "Edit")}">✎</button><button class="ibtn" data-del="${esc(w.word)}" aria-label="${T("מחיקה", "Delete")}">✕</button>`)).join("") || `<div class="empty">${T("אין מילים.", "No words.")}</div>`);
     $("#pend").style.display = pend.length ? "" : "none";
     $("#pend").innerHTML = `<h2>${T("הצעות מטאבלטים", "Suggestions from tablets")}</h2><p class="lead">${T("מילים שהיו ברשימה הישנה של טאבלט. לא נשלחות לאף טאבלט עד שמאשרים.", "Words from a tablet's old list. Not sent to any tablet until approved.")}</p>` +
-      pend.map((w) => rowHtml(w, `<button class="btn quiet" data-ok="${esc(w.word)}">${T("אישור", "Approve")}</button><button class="ibtn" data-del="${esc(w.word)}" aria-label="${T("דחייה", "Reject")}">✕</button>`)).join("");
+      pend.map((w) => rowHtml(w, `<button class="ibtn" data-play="${esc(w.say)}" aria-label="${T("השמעה", "Play")}">▶</button><button class="btn quiet" data-ok="${esc(w.word)}">${T("אישור", "Approve")}</button><button class="ibtn" data-del="${esc(w.word)}" aria-label="${T("דחייה", "Reject")}">✕</button>`)).join("");
     $("#del").style.display = gone.length ? "" : "none";
     $("#del").innerHTML = `<h2>${T("נמחקו", "Deleted")}</h2>` + gone.map((w) => rowHtml({ ...w, say: w.say || "…" }, `<button class="btn quiet" data-back="${esc(w.word)}">${T("החזרה", "Restore")}</button>`)).join("");
     $$("[data-edit]").forEach((b) => b.onclick = () => { const w = words.find((x) => x.word === b.dataset.edit); $("#ww").value = w.word; $("#ws").value = w.say; $("#ws").focus(); window.scrollTo(0, 0); });
     $$("[data-del]").forEach((b) => b.onclick = async () => { if (await confirmSheet(T(`למחוק את "${b.dataset.del}"?`, `Delete "${b.dataset.del}"?`), T("היא תימחק מכל הטאבלטים. אפשר להחזיר אותה אחר כך.", "It goes away on every tablet. You can bring it back later."), T("מחיקה", "Delete"), true)) act("pron_delete", b.dataset.del); });
+    $$("[data-play]").forEach((b) => b.onclick = () => sayLikeTablet(b.dataset.play));
     $$("[data-ok]").forEach((b) => b.onclick = () => act("pron_approve", b.dataset.ok));
     $$("[data-back]").forEach((b) => b.onclick = () => act("pron_restore", b.dataset.back));
     try {
@@ -1045,6 +1060,7 @@ async function vWords() {
       $("#hist").innerHTML = h.map((x) => `<div style="padding:6px 0;border-top:1px solid var(--line);font-size:14px"><b>${esc(x.word)}</b> ${esc(ACT[x.action] || x.action)}${x.before_say ? ` · <span dir="ltr">${esc(x.before_say)}</span>` : ""}${x.after_say && x.after_say !== x.before_say ? ` → <span dir="ltr">${esc(x.after_say)}</span>` : ""} <span style="color:var(--muted)">· ${esc(x.by_email || T("טאבלט", "tablet"))} · ${esc(new Date(x.at).toLocaleString(EN ? "en-GB" : "he-IL"))}</span></div>`).join("") || `<div class="empty">${T("אין עדיין שינויים.", "No changes yet.")}</div>`;
     } catch { $("#hist").innerHTML = ""; }
   };
+  $("#wplay").onclick = () => { const w = $("#ww").value.trim(), say = $("#ws").value.trim(); if (say || w) sayLikeTablet(say || w); };
   $("#wsave").onclick = async () => {
     const w = $("#ww").value.trim(), say = $("#ws").value.trim();
     if (!w || !say || w.includes("=")) return toast(T("כתבו גם את המילה וגם איך להגיד אותה.", "Fill in both the word and how to say it."), true);
