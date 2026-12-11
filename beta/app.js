@@ -55,6 +55,13 @@ async function call(fn, body) {
 const photosApi = (b) => call("rina-photos", b);
 const eventsApi = (b) => call("rina-events", b);
 const medsApi = (b) => call("rina-meds", { lang: T("he", "en"), ...b });
+// Nirdi console only (staff sign-in): pronunciation list and technical settings.
+async function consoleApi(body) {
+  const r = await fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json", "x-rina-admin": S.admin }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if (j.error === "admin_login") signOutAdmin(true); throw new Error(j.error || "http_" + r.status); }
+  return j;
+}
 
 // ---------- small UI helpers ----------
 function toast(text, bad) {
@@ -116,15 +123,18 @@ const NAV = () => [
   ["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשי קשר וחירום", "Contacts & emergency"), "i-people"],
   ["meds", T("תרופות", "Medications"), "i-pill"], ["schedule", T("תוכן אישי", "Personal content"), "i-cal"],
   ["rina", T("איך רינה מתנהגת", "How Rina behaves"), "i-spark"], ["account", T("קוד וגישה", "Code & access"), "i-key"],
+  ...(asAdmin() ? [["tech", T("טכני (Nirdi)", "Technical (Nirdi)"), "i-key"]] : []),
 ];
 const TABS = () => [["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשים", "People"), "i-people"],
   ["meds", T("תרופות", "Meds"), "i-pill"], ["more", T("עוד", "More"), "i-more"]];
-const VIEWS = { home: vHome, photos: vPhotos, people: vPeople, meds: vMeds, schedule: vSchedule, rina: vRina, account: vAccount, more: vMore };
+const VIEWS = { home: vHome, photos: vPhotos, people: vPeople, meds: vMeds, schedule: vSchedule, rina: vRina, account: vAccount, more: vMore, tech: vTech };
 
 function route() {
   closeSheet();
   const h = (location.hash || "#home").slice(1).split("?")[0];
   if (h === "admin" || h === "tablets") return S.admin ? vTablets() : vAdminLogin();
+  if (h === "words") return S.admin ? vWords() : vAdminLogin();
+  if (h === "tech" && !asAdmin()) { location.hash = "#home"; return; }
   if (S.admin && !S.tablet) { location.hash = "#tablets"; return; }
   if (!S.code && !asAdmin()) return vLogin();
   if (!S.info) return boot(h);
@@ -158,7 +168,7 @@ function shell(active) {
     <nav class="side">${NAV().map(([k, t, i], n) => (n === 5 ? "<hr>" : "") + `<a href="#${k}" class="${k === active ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>
     <main><div id="view"></div><div id="saveHost"></div></main>
   </div>
-  <nav class="tabs">${TABS().map(([k, t, i]) => `<a href="#${k}" class="${(k === active || (k === "more" && ["schedule", "rina", "account", "more"].includes(active))) ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>`;
+  <nav class="tabs">${TABS().map(([k, t, i]) => `<a href="#${k}" class="${(k === active || (k === "more" && ["schedule", "rina", "account", "more", "tech"].includes(active))) ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
 }
 
@@ -183,6 +193,7 @@ const loadPhotos = () => load("photos", async () => (await photosApi({ mode: "re
 const loadContacts = () => load("contacts", async () => (await eventsApi({ mode: "contacts_get" })).contacts || []);
 const loadTalk = () => load("talk", async () => (await eventsApi({ mode: "talk_get" })).proactive || null);
 const loadButtons = () => load("buttons", async () => (await eventsApi({ mode: "buttons_get" })).buttons || null);
+const loadBasics = () => load("basics", async () => (await eventsApi({ mode: "basics_get" })).basics || null);
 const loadMeds = () => load("meds", async () => await medsApi({ mode: "get" }));
 const loadEvents = () => load("events", async () => await eventsApi({ mode: "get" }));
 
@@ -279,7 +290,7 @@ function signOutAdmin(expired) {
 async function vTablets() {
   S.tablet = ""; store.set("nirdi-tablet", ""); S.info = null; S.data = {};
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
-    <button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
+    <a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
     <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("כל הטאבלטים", "All tablets")}</h1><p>${T("לוחצים על טאבלט כדי לפתוח את ההגדרות שלו, בדיוק כמו שהמשפחה רואה.", "Tap a tablet to open its settings, exactly as its family sees them.")}</p></div>
     <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div></div>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
@@ -675,16 +686,22 @@ const BTN_DEFAULT = { enabled: false, hold_help: true, keys: [{ action: "talk" }
 
 async function vRina(v) {
   v.innerHTML = `<div class="ph"><h1>${T("איך רינה מתנהגת", "How Rina behaves")}</h1><p>${T("ההגדרות מגיעות לטאבלט תוך כמה דקות.", "Settings reach the tablet within a few minutes.")}</p></div>
+    <div class="card" id="basics"><div class="empty"><span class="spin"></span></div></div>
     <div class="card" id="talk"><div class="empty"><span class="spin"></span></div></div><div class="card" id="btns"><div class="empty"><span class="spin"></span></div></div>`;
-  let talk, btn, contacts = [];
-  try { [talk, btn] = await Promise.all([loadTalk(), loadButtons()]); contacts = await loadContacts().catch(() => []); }
-  catch { $("#talk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; $("#btns", v).innerHTML = ""; return; }
+  let talk, btn, basicsRaw, contacts = [];
+  try { [talk, btn, basicsRaw] = await Promise.all([loadTalk(), loadButtons(), loadBasics()]); contacts = await loadContacts().catch(() => []); }
+  catch { $("#talk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; $("#btns", v).innerHTML = ""; $("#basics", v).innerHTML = ""; return; }
+  const bs = { language: "he", owner_name: "", owner_gender: "", wake_word: true, voice_id: true, shopping_to: "", ...(basicsRaw || {}) };
   const t = { ...TALK_DEFAULTS, ...(talk || {}), topics: { ...TALK_DEFAULTS.topics, ...((talk && talk.topics) || {}) } };
   if (!t.notify) t.notify = (contacts.find((c) => c.emergency) || contacts[0] || {}).name || "";
   const b = { ...BTN_DEFAULT, ...(btn || {}) }; b.keys = [0, 1, 2, 3].map((i) => ({ ...BTN_DEFAULT.keys[i], ...((btn?.keys || [])[i] || {}) }));
-  const changed = { talk: false, btn: false };
+  const changed = { talk: false, btn: false, basics: false };
   const dirty = (which) => { changed[which] = true; setDirty(null, async () => {
     if (changed.btn) { const miss = b.keys.findIndex((k) => k.action === "call" && !k.name); if (miss >= 0) { const e = new Error("check"); e.detail = T(`בכפתור ${miss + 1} חסר למי להתקשר.`, `Button ${miss + 1}: whom to call is missing.`); throw e; } }
+    if (changed.basics) {
+      if (!bs.owner_name.trim()) { const e = new Error("check"); e.detail = T("חסר של מי הטאבלט.", "Whose tablet is missing."); throw e; }
+      const r = await eventsApi({ mode: "basics_save", basics: bs, by: S.name || S.adminEmail }); S.data.basics = { ...bs, ...(r.basics || {}) }; changed.basics = false;
+    }
     if (changed.talk) { const r = await eventsApi({ mode: "talk_save", proactive: t, by: S.name }); S.data.talk = r.proactive || t; changed.talk = false; }
     if (changed.btn) { const r = await eventsApi({ mode: "buttons_save", buttons: b, by: S.name }); S.data.buttons = r.buttons || b; changed.btn = false; }
   }); };
@@ -744,7 +761,21 @@ async function vRina(v) {
       $("#ks", box).onclick = () => { k.name = $("#kn", box)?.value || ""; k.text = $("#kt", box)?.value.trim() || ""; b.keys[i] = { action: k.action, name: k.name, text: k.text }; closeSheet(); drawBtns(); dirty("btn"); };
     });
   };
-  drawTalk(); drawBtns();
+  const drawBasics = () => {
+    const people = (bs.people || []).filter((p) => p && p.name && p.name !== bs.owner_name);
+    $("#basics", v).innerHTML = `<h2>${T("בסיס", "Basics")}</h2><p class="lead">${T("עד היום הוגדרו בטאבלט עצמו. עכשיו רק כאן.", "These used to be set on the tablet itself. Now only here.")}</p>
+      <div class="row2"><div class="field"><label for="bLang">${T("השפה של רינה", "Rina's language")}</label><select id="bLang"><option value="he" ${bs.language !== "en" ? "selected" : ""}>עברית</option><option value="en" ${bs.language === "en" ? "selected" : ""}>English</option></select></div>
+        <div class="field"><label for="bShop">${T("רשימת הקניות נשלחת אל", "Shopping list goes to")}</label><input id="bShop" list="bShopL" value="${esc(bs.shopping_to)}" placeholder="${T("למשל: אייל או אורנה", "e.g. Noah or Ruth")}"><datalist id="bShopL">${contacts.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist></div></div>
+      <div class="row2"><div class="field"><label for="bOwner">${T("של מי הטאבלט", "Whose tablet is this")}</label><input id="bOwner" value="${esc(bs.owner_name)}"></div>
+        <div class="field"><label for="bG">${T("איך לפנות אליו/אליה", "How to address them")}</label><select id="bG"><option value="" ${!bs.owner_gender ? "selected" : ""}>${T("רינה תשאל", "Rina will ask")}</option><option value="f" ${bs.owner_gender === "f" ? "selected" : ""}>${T("לשון נקבה", "Female forms")}</option><option value="m" ${bs.owner_gender === "m" ? "selected" : ""}>${T("לשון זכר", "Male forms")}</option></select></div></div>
+      <div class="sw"><div class="t"><b>${T("\"היי רינה\"", "\"Hey Rina\"")}</b><span>${T("מתחילה שיחה כשאומרים \"היי רינה\", בלי ללחוץ", "Starts a conversation when someone says \"Hey Rina\", no tapping")}</span></div>${toggle('id="bWake"', bs.wake_word !== false)}</div>
+      <div class="sw"><div class="t"><b>${T("זיהוי לפי הקול", "Recognize voices")}</b><span>${T("יודעת מי אמר \"היי רינה\" ופונה בשם. הקולות נשמרים בטאבלט בלבד.", "Knows who said \"Hey Rina\" and uses their name. Voices stay on the tablet only.")}</span></div>${toggle('id="bVoice"', bs.voice_id !== false)}</div>
+      ${people.length ? `<p class="lead" style="margin:10px 0 0">${T("אורחים שרינה פגשה", "Visitors Rina has met")}: ${people.map((p) => esc(p.name) + (p.relation ? ` (${esc(p.relation)})` : "")).join(", ")}</p>` : ""}`;
+    const bind = (id, key, val) => { const el = $("#" + id, v); el.onchange = () => { bs[key] = val ? val(el) : el.value; dirty("basics"); }; };
+    bind("bLang", "language"); bind("bShop", "shopping_to"); bind("bOwner", "owner_name"); bind("bG", "owner_gender");
+    bind("bWake", "wake_word", (el) => el.checked); bind("bVoice", "voice_id", (el) => el.checked);
+  };
+  drawBasics(); drawTalk(); drawBtns();
 }
 
 // ======================================================================
@@ -779,10 +810,100 @@ function vMore(v) {
   const row = (k, ic, a, s) => `<a class="sw" href="#${k}" style="text-decoration:none;align-items:center">${icon(ic)}<div class="t"><b>${a}</b><span>${s}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>`;
   v.innerHTML = `<div class="ph"><h1>${T("עוד", "More")}</h1></div><div class="card" style="padding:6px 20px">
     ${row("schedule", "i-cal", T("תוכן אישי", "Personal content"), T("תוכנית שבועית, שבת, חגים, ימי הולדת", "Weekly program, Shabbat, holidays, birthdays"))}
-    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("רק עונה או יוזמת, כפתורים גדולים", "Responsive or proactive, big buttons"))}
-    ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}</div>
+    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים", "Language, owner, Hey Rina, proactive, buttons"))}
+    ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}
+    ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}</div>
     <button class="btn quiet block" onclick="setLang('${EN ? "he" : "en"}')">${EN ? "עברית" : "English"}</button>`;
   $(".sw", v).style.borderTop = "0";
+}
+
+// ======================================================================
+// Nirdi console: technical settings of one tablet (staff only)
+// ======================================================================
+async function vTech(v) {
+  v.innerHTML = `<div class="ph"><h1>${T("טכני", "Technical")}</h1><p>${T("לצוות Nirdi בלבד. המשפחה לא רואה את העמוד הזה.", "Nirdi staff only. The family doesn't see this page.")}</p></div>
+    <div class="card" id="tk"><div class="empty"><span class="spin"></span></div></div>`;
+  let r;
+  try { r = await consoleApi({ mode: "tech_get", tablet: S.tablet }); } catch { $("#tk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const draw = () => {
+    const st = r.status || {}, u = r.usage || {}, t = r.tech || {};
+    const ok = (b, he, en) => `<span class="chip ${b ? "on" : "bad"}">${b ? "✓" : "✗"} ${T(he, en)}</span>`;
+    const n = (x) => Number(x || 0).toLocaleString();
+    $("#tk", v).innerHTML = `<h2>${T("מה שאפשר לשנות רק בטאבלט", "What can only be changed on the tablet")}</h2>
+      <p class="lead">${T("אנדרואיד מאפשר את אלה רק בטאבלט עצמו (הגדרות הטאבלט: לחיצה ארוכה על השעון). כאן רואים אם הם תקינים.", "Android allows these only on the tablet itself (tablet settings: long-press the clock). Here you see if they're fine.")}</p>
+      <div class="chips">${ok(st.default_home, "רינה מסך הבית", "Rina is home screen")}${ok(st.appear_on_top, "הצגה מעל אפליקציות", "Appear on top")}${ok(st.whatsapp_listener, "קריאת וואטסאפ", "WhatsApp access")}${ok(st.wa_send_helper, "שליחת וואטסאפ", "WhatsApp sending")}${ok(!st.update_held, "אין עדכון תקוע", "No update stuck")}${st.buttons_taught != null ? ok(st.buttons_taught, "מקשי הקופסה לומדו", "Button box taught") : ""}</div>
+      <div class="sec">${T("היי רינה", "Hey Rina")}</div>
+      <div class="field"><label for="th">${T("רגישות (0.2 עד 0.99). גבוה = פחות התעוררויות בטעות, אולי תפספס לפעמים.", "Sensitivity (0.2 to 0.99). Higher = fewer false wakes, may miss some.")}</label>
+        <div style="display:flex;gap:10px"><input id="th" type="number" step="0.01" min="0.2" max="0.99" dir="ltr" value="${esc(t.wake_threshold)}" style="max-width:140px"><button class="btn" id="thSave">${T("שמירה", "Save")}</button></div></div>
+      <div class="sec">${T("פעולות חד-פעמיות", "One-time actions")}</div>
+      <p class="lead" style="margin:0 0 8px">${T("קולות שנלמדו", "Learned voices")}: ${esc((st.learned_voices || []).join(", ") || "—")} · ${T("מדברת עכשיו עם", "Talking with now")}: ${esc(st.user_name || "—")}</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" id="fv">${T("לשכוח את הקולות שנלמדו", "Forget learned voices")}</button><button class="btn ghost" id="nu">${T("משתמש/ת חדש/ה (רינה תציג את עצמה)", "New user (Rina introduces herself)")}</button></div>
+      <div class="sec">${T("שימוש ועלות", "Usage and cost")}</div>
+      <p style="margin:0">${T("מאז", "Since")} ${esc(new Date(u.from).toLocaleDateString(EN ? "en-GB" : "he-IL"))}: <b>${n(u.replies)}</b> ${T("תשובות", "replies")} · ${T("טוקנים", "tokens")} ${n(u.input)} ${T("נכנסים", "in")}, ${n(u.output)} ${T("יוצאים", "out")}, ${n(u.cache_read)} ${T("מהמטמון", "cached")} · <b>$${esc(u.usd)}</b> ${T("משוער", "estimated")}</p>
+      <button class="btn quiet" id="ru" style="margin-top:10px">${T("איפוס מונים", "Reset counters")}</button>
+      <p class="lead" style="margin:14px 0 0">${T("גרסה", "Version")} ${esc(r.tablet.app_version ?? "–")} · ${r.tablet.update_channel === "test" ? T("ערוץ בדיקה", "test channel") : T("ערוץ יציב", "stable channel")} · ${T("סוללה", "battery")} ${esc(st.battery ?? "–")}% · Android ${esc(st.android ?? "–")}</p>`;
+    const save = async (body, msg, ask) => {
+      if (ask && !(await confirmSheet(ask[0], ask[1], ask[2], true))) return;
+      try { r = await consoleApi({ mode: "tech_save", tablet: S.tablet, ...body }); draw(); toast(msg); } catch { toast(T("השמירה נכשלה", "Saving failed"), true); }
+    };
+    $("#thSave", v).onclick = () => { const x = Number($("#th", v).value); if (!(x >= 0.2 && x <= 0.99)) return toast(T("מספר בין 0.2 ל-0.99", "A number from 0.2 to 0.99"), true); save({ wake_threshold: x }, T("נשמר. מגיע לטאבלט תוך כמה דקות.", "Saved. Reaches the tablet within minutes.")); };
+    $("#fv", v).onclick = () => save({ forget_voices: true }, T("הטאבלט ישכח את הקולות בבדיקה הבאה.", "The tablet will forget the voices at its next check-in."), [T("לשכוח את הקולות?", "Forget the voices?"), T("רינה תצטרך ללמוד אותם שוב. (הקולות של דודי ואורנה המובנים נשארים.)", "Rina will have to learn them again. (Built-in voices stay.)"), T("לשכוח", "Forget")]);
+    $("#nu", v).onclick = () => save({ new_user: true }, T("בשיחה הבאה רינה תציג את עצמה.", "Next conversation Rina will introduce herself."), [T("משתמש/ת חדש/ה?", "New user?"), T("בשיחה הבאה רינה תציג את עצמה ותשאל שם ולשון פנייה.", "In the next conversation Rina introduces herself and asks their name."), T("כן", "Yes")]);
+    $("#ru", v).onclick = () => save({ reset_usage: true }, T("המונים אופסו.", "Counters reset."));
+  };
+  draw();
+}
+
+// ======================================================================
+// Nirdi console: ONE pronunciation list for every tablet (staff only, with history)
+// ======================================================================
+async function vWords() {
+  $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
+    <a class="pill" href="#tablets" style="text-decoration:none">${T("כל הטאבלטים", "All tablets")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button></div></header>
+    <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("הגייה של שמות ומילים", "How names and words are pronounced")}</h1>
+    <p>${T("רשימה אחת לכל הטאבלטים. רק צוות Nirdi יכול לשנות אותה. כל שינוי נשמר בהיסטוריה, ומילה שנמחקה אפשר להחזיר.", "One list for every tablet. Only Nirdi staff can change it. Every change is kept in the history, and a deleted word can be brought back.")}</p></div>
+    <div class="card"><h2>${T("מילה חדשה או תיקון", "New word or a fix")}</h2>
+      <div class="row2"><div class="field"><label for="ww">${T("המילה", "The word")}</label><input id="ww" placeholder="${T("למשל ריקה", "e.g. Siobhan")}"></div>
+      <div class="field"><label for="ws">${T("איך להגיד אותה", "How to say it")}</label><input id="ws" dir="ltr" placeholder="${T("למשל Rika", "e.g. Shiv-awn")}"></div></div>
+      <button class="btn coral" id="wsave">${T("שמירה לכל הטאבלטים", "Save for all tablets")}</button>
+      <p class="lead" style="margin:10px 0 0">${T("הטאבלטים מקבלים את הרשימה תוך כמה דקות. כדי לשמוע, לוחצים ▶ בהגדרות הטאבלט.", "Tablets get the list within a few minutes. To hear a word, tap ▶ in the tablet's settings.")}</p></div>
+    <div class="card" id="pend" style="display:none"></div>
+    <div class="card" style="padding:6px 20px" id="wl"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card" id="del" style="display:none"></div>
+    <details class="help card"><summary>${T("היסטוריית שינויים", "Change history")}</summary><div id="hist" style="margin-top:10px"><div class="empty"><span class="spin"></span></div></div></details></div>`;
+  $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+  const ACT = { add: T("נוספה", "added"), change: T("שונתה", "changed"), delete: T("נמחקה", "deleted"), restore: T("הוחזרה", "restored"), approve: T("אושרה", "approved"), suggest: T("הוצעה מטאבלט", "suggested by a tablet"), snapshot: T("מצב התחלתי", "starting list") };
+  const rowHtml = (w, btns) => `<div class="sw" style="align-items:center"><div class="t"><b>${esc(w.word)} → <span dir="ltr">${esc(w.say)}</span></b><span>${esc(w.by || "")}${w.at ? " · " + esc(ago(w.at)) : ""}</span></div>${btns}</div>`;
+  const act = async (mode, word, say) => {
+    try { await consoleApi({ mode, word, say }); toast(T("נשמר לכל הטאבלטים", "Saved for all tablets")); await draw(); }
+    catch (e) { toast(e.message === "no_spelling" ? T("אין איות שמור למילה הזאת.", "No saved spelling for this word.") : T("השמירה נכשלה", "Saving failed"), true); }
+  };
+  const draw = async () => {
+    let words;
+    try { words = (await consoleApi({ mode: "pron_list" })).words || []; } catch { $("#wl").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+    const live = words.filter((w) => !w.deleted && !w.pending), pend = words.filter((w) => w.pending && !w.deleted), gone = words.filter((w) => w.deleted);
+    $("#wl").innerHTML = `<div class="sec" style="margin-top:12px">${T(`ברשימה (${live.length})`, `On the list (${live.length})`)}</div>` + (live.map((w) => rowHtml(w,
+      `<button class="ibtn" data-edit="${esc(w.word)}" aria-label="${T("תיקון", "Edit")}">✎</button><button class="ibtn" data-del="${esc(w.word)}" aria-label="${T("מחיקה", "Delete")}">✕</button>`)).join("") || `<div class="empty">${T("אין מילים.", "No words.")}</div>`);
+    $("#pend").style.display = pend.length ? "" : "none";
+    $("#pend").innerHTML = `<h2>${T("הצעות מטאבלטים", "Suggestions from tablets")}</h2><p class="lead">${T("מילים שהיו ברשימה הישנה של טאבלט. לא נשלחות לאף טאבלט עד שמאשרים.", "Words from a tablet's old list. Not sent to any tablet until approved.")}</p>` +
+      pend.map((w) => rowHtml(w, `<button class="btn quiet" data-ok="${esc(w.word)}">${T("אישור", "Approve")}</button><button class="ibtn" data-del="${esc(w.word)}" aria-label="${T("דחייה", "Reject")}">✕</button>`)).join("");
+    $("#del").style.display = gone.length ? "" : "none";
+    $("#del").innerHTML = `<h2>${T("נמחקו", "Deleted")}</h2>` + gone.map((w) => rowHtml({ ...w, say: w.say || "…" }, `<button class="btn quiet" data-back="${esc(w.word)}">${T("החזרה", "Restore")}</button>`)).join("");
+    $$("[data-edit]").forEach((b) => b.onclick = () => { const w = words.find((x) => x.word === b.dataset.edit); $("#ww").value = w.word; $("#ws").value = w.say; $("#ws").focus(); window.scrollTo(0, 0); });
+    $$("[data-del]").forEach((b) => b.onclick = async () => { if (await confirmSheet(T(`למחוק את "${b.dataset.del}"?`, `Delete "${b.dataset.del}"?`), T("היא תימחק מכל הטאבלטים. אפשר להחזיר אותה אחר כך.", "It goes away on every tablet. You can bring it back later."), T("מחיקה", "Delete"), true)) act("pron_delete", b.dataset.del); });
+    $$("[data-ok]").forEach((b) => b.onclick = () => act("pron_approve", b.dataset.ok));
+    $$("[data-back]").forEach((b) => b.onclick = () => act("pron_restore", b.dataset.back));
+    try {
+      const h = (await consoleApi({ mode: "pron_history" })).history || [];
+      $("#hist").innerHTML = h.map((x) => `<div style="padding:6px 0;border-top:1px solid var(--line);font-size:14px"><b>${esc(x.word)}</b> ${esc(ACT[x.action] || x.action)}${x.before_say ? ` · <span dir="ltr">${esc(x.before_say)}</span>` : ""}${x.after_say && x.after_say !== x.before_say ? ` → <span dir="ltr">${esc(x.after_say)}</span>` : ""} <span style="color:var(--muted)">· ${esc(x.by_email || T("טאבלט", "tablet"))} · ${esc(new Date(x.at).toLocaleString(EN ? "en-GB" : "he-IL"))}</span></div>`).join("") || `<div class="empty">${T("אין עדיין שינויים.", "No changes yet.")}</div>`;
+    } catch { $("#hist").innerHTML = ""; }
+  };
+  $("#wsave").onclick = async () => {
+    const w = $("#ww").value.trim(), say = $("#ws").value.trim();
+    if (!w || !say || w.includes("=")) return toast(T("כתבו גם את המילה וגם איך להגיד אותה.", "Fill in both the word and how to say it."), true);
+    await act("pron_save", w, say); $("#ww").value = ""; $("#ws").value = "";
+  };
+  draw();
 }
 
 route();
