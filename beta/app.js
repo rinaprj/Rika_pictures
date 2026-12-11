@@ -138,6 +138,7 @@ function route() {
   const h = (location.hash || "#home").slice(1).split("?")[0];
   if (h === "admin" || h === "tablets") return S.admin ? vTablets() : vAdminLogin();
   if (h === "words") return S.admin ? vWords() : vAdminLogin();
+  if (h === "staff") return S.admin ? vStaff() : vAdminLogin();
   if ((h === "tech" || h === "adoption") && !asAdmin()) { location.hash = "#home"; return; }
   if (S.admin && !S.tablet) { location.hash = "#tablets"; return; }
   if (!S.code && !asAdmin()) return vLogin();
@@ -248,39 +249,106 @@ function vAdminLogin() {
       <button class="btn coral block" type="submit">${T("כניסה", "Sign in")}</button>
       <div class="msg err" id="am"></div>
     </form>
-    <p class="foot"><button class="link" id="setup" style="font-weight:500">${T("פעם ראשונה? יצירת סיסמה", "First time? Create a password")}</button> · <a href="#home" style="color:var(--muted)">${T("כניסת משפחה", "Family sign-in")}</a></p>
+    <p class="foot">${T("אין לכם חשבון? מנהל Nirdi מזמין אנשי צוות.", "No account? A Nirdi owner invites staff.")} · <a href="#home" style="color:var(--muted)">${T("כניסת משפחה", "Family sign-in")}</a></p>
   </div></div>`;
   $("#af").onsubmit = async (e) => {
     e.preventDefault();
     $("#am").className = "msg"; $("#am").textContent = T("בודק…", "Checking…");
+    const email = $("#ae").value.trim(), password = $("#ap").value;
     try {
-      const r = await fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "login", email: $("#ae").value, password: $("#ap").value }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "net");
-      S.admin = j.token; S.adminEmail = j.email; store.set("nirdi-admin", j.token); store.set("nirdi-admin-email", j.email);
-      location.hash = "#tablets"; route();
+      const j = await consoleLogin({ mode: "login", email, password });
+      if (j.must_change) return vChangePassword(email, password, true);
+      consoleSignedIn(j);
+    } catch (err) { $("#am").className = "msg err"; $("#am").textContent = loginError(err.message); }
+  };
+}
+const loginError = (m) => m === "wrong" ? T("מייל או סיסמה לא נכונים.", "Wrong email or password.")
+  : m === "locked" ? T("יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.", "Too many tries. Try again in 15 minutes.")
+  : m === "weak" ? T("סיסמה של 10 תווים לפחות.", "At least 10 characters.")
+  : m === "same" ? T("הסיסמה החדשה צריכה להיות שונה מהקודמת.", "The new password must differ from the old one.")
+  : T("אין חיבור כרגע.", "No connection right now.");
+async function consoleLogin(body) {
+  const r = await fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "net");
+  return j;
+}
+function consoleSignedIn(j) {
+  S.admin = j.token; S.adminEmail = j.email; S.adminRole = j.role || "";
+  store.set("nirdi-admin", j.token); store.set("nirdi-admin-email", j.email); store.set("nirdi-admin-role", S.adminRole);
+  location.hash = "#tablets"; route();
+}
+// First sign-in with a temporary password, or "change my password" later (then the old one is typed here).
+function vChangePassword(email, oldPassword, first) {
+  $("#root").innerHTML = `<div class="login" style="background:var(--plum)"><div class="box">
+    <div class="logo"><img src="nirdi-icon.svg" alt=""><b>Nirdi</b></div>
+    <h1>${first ? T("בחירת סיסמה", "Choose your password") : T("החלפת סיסמה", "Change password")}</h1>
+    <p>${first ? T("נכנסתם עם סיסמה זמנית. בחרו עכשיו סיסמה משלכם.", "You signed in with a temporary password. Choose your own now.") : esc(email)}</p>
+    <form id="cf">
+      <input type="email" autocomplete="username" value="${esc(email)}" style="display:none" aria-hidden="true" tabindex="-1">
+      ${first ? "" : `<div class="field" style="margin-top:20px"><label for="co">${T("הסיסמה הנוכחית", "Current password")}</label><input id="co" type="password" autocomplete="current-password" dir="ltr"></div>`}
+      <div class="field" ${first ? 'style="margin-top:20px"' : ""}><label for="cn1">${T("סיסמה חדשה (לפחות 10 תווים)", "New password (10+ characters)")}</label><input id="cn1" type="password" autocomplete="new-password" dir="ltr"></div>
+      <div class="field"><label for="cn2">${T("שוב, לבדיקה", "Again, to check")}</label><input id="cn2" type="password" autocomplete="new-password" dir="ltr"></div>
+      <button class="btn coral block" type="submit">${T("שמירה וכניסה", "Save and sign in")}</button>
+      <div class="msg err" id="cm"></div>
+    </form>
+    ${first ? "" : `<p class="foot"><a href="#tablets" style="color:var(--muted)">${T("ביטול", "Cancel")}</a></p>`}
+  </div></div>`;
+  $("#cf").onsubmit = async (e) => {
+    e.preventDefault();
+    const a = $("#cn1").value, b = $("#cn2").value, m = $("#cm");
+    if (a.length < 10) { m.textContent = loginError("weak"); return; }
+    if (a !== b) { m.textContent = T("שתי הסיסמאות לא זהות.", "The two passwords don't match."); return; }
+    m.className = "msg"; m.textContent = T("שומר…", "Saving…");
+    try { consoleSignedIn(await consoleLogin({ mode: "change_password", email, password: first ? oldPassword : $("#co").value, new_password: a })); toast(T("הסיסמה נשמרה", "Password saved")); }
+    catch (err) { m.className = "msg err"; m.textContent = loginError(err.message); }
+  };
+}
+
+// Staff: everyone sees the list; only the owner invites and removes.
+async function vStaff() {
+  $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
+    <a class="pill" href="#tablets" style="text-decoration:none">${T("כל הטאבלטים", "All tablets")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button></div></header>
+    <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("צוות Nirdi", "Nirdi staff")}</h1>
+    <p>${T("מי יכול להיכנס למסוף ולפתוח כל טאבלט.", "Who can sign in to the console and open any tablet.")}</p></div>
+    <div class="card" style="padding:6px 20px" id="sl"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card" id="inv" hidden><h2>${T("הזמנת איש צוות", "Invite a staff member")}</h2>
+      <p class="lead">${T("קובעים מייל וסיסמה זמנית ומוסרים לו אותם. בכניסה הראשונה הוא יבחר סיסמה משלו. לא נשלח מייל.", "Set an email and a temporary password and give them to the person. At first sign-in they choose their own. No email is sent.")}</p>
+      <div class="row2"><div class="field"><label for="ie">${T("מייל", "Email")}</label><input id="ie" type="email" dir="ltr" autocomplete="off"></div>
+      <div class="field"><label for="ip">${T("סיסמה זמנית", "Temporary password")}</label><input id="ip" dir="ltr" autocomplete="off"></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn quiet" id="gen">${T("יצירת סיסמה אקראית", "Make a random password")}</button><button class="btn coral" id="isend">${T("הוספה", "Add")}</button></div>
+      <div class="msg" id="im"></div></div>
+    <button class="btn quiet" id="chpw">${T("החלפת הסיסמה שלי", "Change my password")}</button></div>`;
+  $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+  $("#chpw").onclick = () => vChangePassword(S.adminEmail, "", false);
+  let list;
+  try { list = await consoleApi({ mode: "staff" }); } catch { $("#sl").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const owner = list.role === "owner";
+  S.adminRole = list.role || ""; store.set("nirdi-admin-role", S.adminRole);
+  $("#inv").hidden = !owner;
+  const draw = () => {
+    $("#sl").innerHTML = (list.staff || []).map((u) => `<div class="person"><div class="av" style="background:${u.role === "owner" ? "#d9482b" : "#5d4a5f"}">${esc((u.email || "?")[0].toUpperCase())}</div>
+      <div class="nm"><b class="ltr">${esc(u.email)}</b><div class="chips"><span class="chip ${u.role === "owner" ? "sos on" : ""}">${u.role === "owner" ? T("בעלים", "Owner") : T("צוות", "Staff")}</span>${u.must_change ? `<span class="chip">${T("עוד לא בחר סיסמה", "Hasn't chosen a password yet")}</span>` : ""}${u.email === S.adminEmail ? `<span class="chip on">${T("זה אתה", "You")}</span>` : ""}</div></div>
+      ${owner && u.role !== "owner" ? `<button class="btn quiet" data-rm="${esc(u.email)}" style="min-height:40px;padding:6px 14px">${T("הסרה", "Remove")}</button>` : ""}</div>`).join("");
+    $$("[data-rm]").forEach((b) => b.onclick = async () => {
+      if (!(await confirmSheet(T("להסיר מהצוות?", "Remove from staff?"), b.dataset.rm + T(" לא יוכל להיכנס יותר למסוף.", " won't be able to sign in to the console anymore."), T("הסרה", "Remove"), true))) return;
+      try { await consoleApi({ mode: "remove", email: b.dataset.rm }); list = await consoleApi({ mode: "staff" }); draw(); toast(T("הוסר", "Removed")); } catch { toast(FAILED(), true); }
+    });
+  };
+  draw();
+  $("#gen").onclick = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint8Array(12)); $("#ip").value = [...r].map((x, i) => a[x % a.length] + (i % 4 === 3 && i < 11 ? "-" : "")).join(""); };
+  $("#isend").onclick = async () => {
+    const email = $("#ie").value.trim(), pw = $("#ip").value.trim(), m = $("#im");
+    try {
+      await consoleApi({ mode: "invite", email, password: pw });
+      list = await consoleApi({ mode: "staff" }); draw();
+      m.className = "msg ok"; m.textContent = T(`נוסף. מסרו ל-${email} את המייל והסיסמה הזמנית ואת הכתובת `, `Added. Give ${email} the email, the temporary password and the address `) + location.origin + location.pathname + "#admin";
+      $("#ie").value = ""; $("#ip").value = "";
     } catch (err) {
-      $("#am").className = "msg err";
-      $("#am").textContent = err.message === "wrong" ? T("מייל או סיסמה לא נכונים.", "Wrong email or password.") : err.message === "locked" ? T("יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.", "Too many tries. Try again in 15 minutes.") : T("אין חיבור כרגע.", "No connection right now.");
+      m.className = "msg err";
+      m.textContent = { bad_email: T("מייל לא תקין.", "Invalid email."), weak: loginError("weak"), exists: T("המייל הזה כבר בצוות.", "That email is already on the staff."), owner_only: T("רק הבעלים יכול להזמין.", "Only the owner can invite.") }[err.message] || FAILED();
     }
   };
-  $("#setup").onclick = () => sheet(`<div style="display:flex;align-items:center;margin-bottom:10px"><h2 style="flex:1">${T("יצירת סיסמה", "Create a password")}</h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>
-    <p style="color:var(--soft);margin:0 0 14px">${T("הסיסמה לא נשלחת לשום מקום. הדף מכין שורה אחת להדבקה ב-SQL Editor של Supabase, עם קוד מוצפן בלבד.", "The password is not sent anywhere. This page makes one line to paste in Supabase's SQL Editor, holding only a scrambled hash.")}</p>
-    <div class="field"><label for="se">${T("מייל", "Email")}</label><input id="se" type="email" dir="ltr" value="${esc($("#ae").value)}"></div>
-    <div class="field"><label for="sp">${T("סיסמה (לפחות 10 תווים)", "Password (10+ characters)")}</label><input id="sp" type="password" autocomplete="new-password" dir="ltr"></div>
-    <button class="btn block" id="mk">${T("הכנת השורה", "Make the line")}</button><div id="sqlOut" style="margin-top:12px"></div>`, (b) => {
-    $("#mk", b).onclick = async () => {
-      const email = $("#se", b).value.trim().toLowerCase(), pw = $("#sp", b).value;
-      if (!/^\S+@\S+\.\S+$/.test(email) || pw.length < 10) { $("#sqlOut", b).innerHTML = `<div class="msg err">${T("מייל תקין וסיסמה של 10 תווים לפחות.", "A valid email and a 10+ character password.")}</div>`; return; }
-      const salt = crypto.getRandomValues(new Uint8Array(16)), it = 210000;
-      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
-      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: it }, key, 256));
-      const b64 = (u) => btoa(String.fromCharCode(...u));
-      const sql = `insert into public.admin_users (email, password_hash) values ('${email.replace(/'/g, "''")}', 'pbkdf2$${it}$${b64(salt)}$${b64(bits)}') on conflict (email) do update set password_hash = excluded.password_hash, failed = 0, locked_until = null;`;
-      $("#sqlOut", b).innerHTML = `<code class="sql">${esc(sql)}</code><button class="btn quiet block" id="cp" style="margin-top:8px">${T("העתקה", "Copy")}</button>`;
-      $("#cp", b).onclick = () => navigator.clipboard.writeText(sql).then(() => toast(T("הועתק", "Copied")));
-    };
-  });
 }
 
 function signOutAdmin(expired) {
@@ -294,7 +362,7 @@ function signOutAdmin(expired) {
 async function vTablets() {
   S.tablet = ""; store.set("nirdi-tablet", ""); S.info = null; S.data = {};
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
-    <a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
+    <a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><a class="pill" href="#staff" style="text-decoration:none">${T("צוות", "Staff")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
     <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("כל הטאבלטים", "All tablets")}</h1><p>${T("לוחצים על טאבלט כדי לפתוח את ההגדרות שלו, בדיוק כמו שהמשפחה רואה.", "Tap a tablet to open its settings, exactly as its family sees them.")}</p></div>
     <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div></div>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
