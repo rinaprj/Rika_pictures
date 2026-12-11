@@ -1,0 +1,788 @@
+// Rina settings (family page) — one app, hash routes, Hebrew + English.
+// Families sign in with their family code (picks the tablet). The Nirdi console (#admin) signs in with
+// email + password and can open any tablet; requests then carry x-rina-admin + x-rina-tablet.
+"use strict";
+
+const SERVER = "https://hpuideedlqxbhfeletyl.supabase.co/functions/v1/";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const store = {
+  get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const icon = (id, extra = "") => `<svg class="i" ${extra}><use href="#${id}"/></svg>`;
+
+// ---------- language ----------
+const EN = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  if (q === "en" || q === "he") store.set("rina-lang", q);
+  return store.get("rina-lang") === "en";
+})();
+const T = (he, en) => (EN ? en : he);
+document.documentElement.lang = EN ? "en" : "he";
+document.documentElement.dir = EN ? "ltr" : "rtl";
+document.title = T("רינה · הגדרות", "Rina · Settings");
+function setLang(l) { store.set("rina-lang", l); location.reload(); }
+
+// ---------- session ----------
+const S = {
+  code: store.get("rina-code"),
+  name: store.get("rina-name"),
+  admin: store.get("nirdi-admin"),
+  adminEmail: store.get("nirdi-admin-email"),
+  tablet: store.get("nirdi-tablet"),
+  info: null,          // { name, app_version, last_seen, channel, battery }
+  data: {},            // cached loads per area
+  dirty: null,         // { label, save: async () => void }
+};
+// Personal link …#k=CODE signs in by itself; the code then stays in this browser.
+{ const m = location.hash.match(/k=([^&]+)/); if (m) { S.code = decodeURIComponent(m[1]).trim().toUpperCase(); store.set("rina-code", S.code); S.admin = ""; history.replaceState(null, "", location.pathname + location.search + "#home"); } }
+const asAdmin = () => !!(S.admin && S.tablet);
+
+async function call(fn, body) {
+  const h = { "content-type": "application/json" };
+  if (S.admin) { h["x-rina-admin"] = S.admin; if (S.tablet) h["x-rina-tablet"] = S.tablet; }
+  else h["x-rina-family"] = S.code;
+  const r = await fetch(SERVER + fn, { method: "POST", headers: h, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (j.error === "admin_login") { signOutAdmin(true); }
+    throw new Error(j.error || "http_" + r.status);
+  }
+  return j;
+}
+const photosApi = (b) => call("rina-photos", b);
+const eventsApi = (b) => call("rina-events", b);
+const medsApi = (b) => call("rina-meds", { lang: T("he", "en"), ...b });
+
+// ---------- small UI helpers ----------
+function toast(text, bad) {
+  const d = document.createElement("div");
+  d.className = "toast"; if (bad) d.style.background = "#b3261e";
+  d.textContent = text; document.body.append(d); setTimeout(() => d.remove(), 2600);
+}
+const SAVED = () => T("נשמר. הטאבלט יקבל את זה תוך כמה דקות.", "Saved. The tablet gets it within a few minutes.");
+const FAILED = () => T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again.");
+function sheet(html, onMount) {
+  const host = $("#sheetHost");
+  host.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="box">${html}</div></div>`;
+  const el = $(".sheet", host);
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-close]")) closeSheet(); });
+  onMount && onMount($(".box", el));
+  setTimeout(() => $("input,select,button", el)?.focus(), 30);
+}
+function closeSheet() { $("#sheetHost").innerHTML = ""; }
+function confirmSheet(title, text, okLabel, danger) {
+  return new Promise((res) => {
+    sheet(`<h2 style="margin-bottom:8px">${esc(title)}</h2><p style="color:var(--soft);margin:0 0 18px">${esc(text)}</p>
+      <div style="display:flex;gap:10px"><button class="btn ${danger ? "coral" : ""}" style="flex:1" id="cOk">${esc(okLabel)}</button><button class="btn quiet" data-close>${T("ביטול", "Cancel")}</button></div>`,
+    (b) => { $("#cOk", b).onclick = () => { closeSheet(); res(true); }; $("[data-close]", b).addEventListener("click", () => res(false)); });
+  });
+}
+const toggle = (attrs, on) => `<label class="tg"><input type="checkbox" ${attrs} ${on ? "checked" : ""}><i></i></label>`;
+const helpBox = (summary, body) => `<details class="help"><summary>${icon("i-q", 'style="width:18px;height:18px"')}${summary}</summary><div style="margin-top:8px">${body}</div></details>`;
+function setDirty(label, save) { S.dirty = save ? { label, save } : null; renderSaveBar(); }
+function renderSaveBar() {
+  const host = $("#saveHost"); if (!host) return;
+  host.innerHTML = S.dirty ? `<div class="savebar"><span>${esc(S.dirty.label || T("יש שינויים שלא נשמרו", "You have unsaved changes"))}</span><button class="btn" id="saveNow">${T("שמירה", "Save")}</button></div>` : "";
+  if (S.dirty) $("#saveNow").onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.innerHTML = `<span class="spin"></span>`;
+    try { await S.dirty.save(); S.dirty = null; renderSaveBar(); toast(SAVED()); }
+    catch (err) { b.disabled = false; b.textContent = T("שמירה", "Save"); toast(err.message === "check" ? err.detail : FAILED(), true); }
+  };
+}
+window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+function ago(iso) {
+  if (!iso) return T("עוד לא התחבר", "never connected");
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 2) return T("עכשיו", "just now");
+  if (m < 60) return T(`לפני ${m} דק׳`, `${m} min ago`);
+  const h = Math.round(m / 60);
+  if (h < 24) return T(`לפני ${h} שע׳`, `${h} h ago`);
+  const d = Math.round(h / 24);
+  return T(`לפני ${d} ימים`, `${d} days ago`);
+}
+function health(iso) {
+  if (!iso) return "dead";
+  const m = (Date.now() - new Date(iso).getTime()) / 60000;
+  return m < 20 ? "ok" : m < 180 ? "off" : "dead";
+}
+const displayName = () => S.info?.name || T("הטאבלט", "the tablet");
+
+// ---------- navigation ----------
+const NAV = () => [
+  ["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשי קשר וחירום", "Contacts & emergency"), "i-people"],
+  ["meds", T("תרופות", "Medications"), "i-pill"], ["schedule", T("תוכן אישי", "Personal content"), "i-cal"],
+  ["rina", T("איך רינה מתנהגת", "How Rina behaves"), "i-spark"], ["account", T("קוד וגישה", "Code & access"), "i-key"],
+];
+const TABS = () => [["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשים", "People"), "i-people"],
+  ["meds", T("תרופות", "Meds"), "i-pill"], ["more", T("עוד", "More"), "i-more"]];
+const VIEWS = { home: vHome, photos: vPhotos, people: vPeople, meds: vMeds, schedule: vSchedule, rina: vRina, account: vAccount, more: vMore };
+
+function route() {
+  closeSheet();
+  const h = (location.hash || "#home").slice(1).split("?")[0];
+  if (h === "admin" || h === "tablets") return S.admin ? vTablets() : vAdminLogin();
+  if (S.admin && !S.tablet) { location.hash = "#tablets"; return; }
+  if (!S.code && !asAdmin()) return vLogin();
+  if (!S.info) return boot(h);
+  const v = VIEWS[h] ? h : "home";
+  shell(v);
+  S.dirty = null;
+  VIEWS[v]($("#view"));
+  renderSaveBar();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", async (e) => {
+  if (S.dirty && !(await confirmSheet(T("לצאת בלי לשמור?", "Leave without saving?"), T("השינויים בעמוד הזה עוד לא נשמרו.", "Changes on this page are not saved yet."), T("לצאת", "Leave"), true))) {
+    history.replaceState(null, "", e.oldURL.slice(e.oldURL.indexOf("#"))); return;
+  }
+  S.dirty = null; route();
+});
+
+function shell(active) {
+  const h = health(S.info?.last_seen);
+  const status = { ok: T("מחובר", "Online"), off: T("לא מחובר כרגע", "Offline now"), dead: T("לא מחובר", "Offline") }[h];
+  const sub = asAdmin() ? T("מסוף Nirdi", "Nirdi console") : T("הגדרות", "Settings");
+  $("#root").innerHTML = `
+  ${asAdmin() ? `<div class="adminbar"><div class="in">${icon("i-key", 'style="width:16px;height:16px"')}<span style="flex:1">${T("מסוף Nirdi · אתה רואה את", "Nirdi console · you are viewing")} <b>${esc(displayName())}</b></span><a href="#tablets">${T("כל הטאבלטים", "All tablets")}</a></div></div>` : ""}
+  <header class="top"><div class="in">
+    <a class="brand" href="#home"><img src="nirdi-icon.svg" alt=""><div><b>${T("רינה", "Rina")}</b><small>${esc(sub)} · ${esc(displayName())}</small></div></a>
+    <div class="sp"></div>
+    <div class="status" title="${esc(status)}"><i class="dot ${h === "ok" ? "" : h}"></i><span>${esc(status)} · ${esc(ago(S.info?.last_seen))}</span></div>
+    <button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button>
+  </div></header>
+  <div class="wrap">
+    <nav class="side">${NAV().map(([k, t, i], n) => (n === 5 ? "<hr>" : "") + `<a href="#${k}" class="${k === active ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>
+    <main><div id="view"></div><div id="saveHost"></div></main>
+  </div>
+  <nav class="tabs">${TABS().map(([k, t, i]) => `<a href="#${k}" class="${(k === active || (k === "more" && ["schedule", "rina", "account", "more"].includes(active))) ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>`;
+  $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+}
+
+async function boot(h) {
+  $("#root").innerHTML = `<div class="login"><div class="box" style="text-align:center"><span class="spin" style="color:var(--coral)"></span></div></div>`;
+  try {
+    S.info = await photosApi({ mode: "check" });
+    S.data = {};
+    route();
+  } catch (e) {
+    if (asAdmin()) { store.set("nirdi-tablet", ""); S.tablet = ""; location.hash = "#tablets"; return; }
+    vLogin(e.message === "wrong_code" ? T("הקוד שנשמר כבר לא נכון. הקלידו את הקוד החדש.", "The saved code is no longer valid. Type the new code.") : T("אין חיבור כרגע. נסו שוב.", "No connection right now. Try again."));
+  }
+}
+
+// ---------- data loading (cached per visit) ----------
+async function load(key, fn) {
+  if (!(key in S.data)) S.data[key] = await fn();
+  return S.data[key];
+}
+const loadPhotos = () => load("photos", async () => (await photosApi({ mode: "recent" })).photos || []);
+const loadContacts = () => load("contacts", async () => (await eventsApi({ mode: "contacts_get" })).contacts || []);
+const loadTalk = () => load("talk", async () => (await eventsApi({ mode: "talk_get" })).proactive || null);
+const loadButtons = () => load("buttons", async () => (await eventsApi({ mode: "buttons_get" })).buttons || null);
+const loadMeds = () => load("meds", async () => await medsApi({ mode: "get" }));
+const loadEvents = () => load("events", async () => await eventsApi({ mode: "get" }));
+
+// ======================================================================
+// Sign in
+// ======================================================================
+function vLogin(err) {
+  $("#root").innerHTML = `<div class="login"><div class="box">
+    <div class="logo"><img src="nirdi-icon.svg" alt=""><b>Nirdi</b><span style="flex:1"></span><button class="link" id="langBtn" style="font-weight:500">${EN ? "עברית" : "English"}</button></div>
+    <h1>${T("ההגדרות של רינה", "Rina's settings")}</h1>
+    <p>${T("כאן מעלים תמונות, מעדכנים אנשי קשר ותרופות, ומחליטים איך רינה מתנהגת. מכל מקום.", "Upload photos, update contacts and medications, and decide how Rina behaves. From anywhere.")}</p>
+    <form id="lf" autocomplete="on">
+      <input type="text" autocomplete="username" value="Rina family" style="display:none" aria-hidden="true" tabindex="-1">
+      <div class="field" style="margin-top:20px"><label for="lc">${T("קוד המשפחה", "Family code")}</label><input id="lc" type="password" autocomplete="current-password" autocapitalize="characters" placeholder="3FA9C21B" dir="ltr" value="${esc(S.code)}"></div>
+      <div class="field"><label for="ln">${T("השם שלך", "Your name")}</label><input id="ln" autocomplete="given-name" placeholder="${T("למשל אורנה", "e.g. Sarah")}" value="${esc(S.name)}"></div>
+      <button class="btn coral block" type="submit">${T("כניסה", "Sign in")}</button>
+      <div class="msg err" id="lm">${esc(err || "")}</div>
+    </form>
+    <p class="foot">${T("אין לכם קוד? בקשו אותו ממי שהתקין את הטאבלט.", "No code? Ask whoever set up the tablet.")}<br><a href="#admin" style="color:var(--muted)">${T("כניסת צוות Nirdi", "Nirdi staff sign-in")}</a></p>
+  </div></div>`;
+  $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+  $("#lf").onsubmit = async (e) => {
+    e.preventDefault();
+    S.code = $("#lc").value.trim().toUpperCase(); S.name = $("#ln").value.trim(); S.admin = "";
+    $("#lm").className = "msg"; $("#lm").textContent = T("בודק…", "Checking…");
+    try {
+      S.info = await photosApi({ mode: "check" });
+      store.set("rina-code", S.code); store.set("rina-name", S.name); S.data = {};
+      location.hash = "#home"; route();
+    } catch (err2) {
+      $("#lm").className = "msg err";
+      $("#lm").textContent = err2.message === "wrong_code" ? T("הקוד לא נכון. בדקו אותו מול מי ששלח לכם.", "Wrong code. Check it with whoever sent it to you.") : T("אין חיבור כרגע. נסו שוב.", "No connection right now. Try again.");
+    }
+  };
+}
+
+// ======================================================================
+// Nirdi console
+// ======================================================================
+function vAdminLogin() {
+  $("#root").innerHTML = `<div class="login" style="background:var(--plum)"><div class="box">
+    <div class="logo"><img src="nirdi-icon.svg" alt=""><b>Nirdi</b></div>
+    <h1>${T("מסוף Nirdi", "Nirdi console")}</h1>
+    <p>${T("לצוות בלבד. משפחות נכנסות עם קוד המשפחה.", "Staff only. Families sign in with their family code.")}</p>
+    <form id="af">
+      <div class="field" style="margin-top:20px"><label for="ae">${T("מייל", "Email")}</label><input id="ae" type="email" autocomplete="username" dir="ltr" value="${esc(S.adminEmail)}"></div>
+      <div class="field"><label for="ap">${T("סיסמה", "Password")}</label><input id="ap" type="password" autocomplete="current-password" dir="ltr"></div>
+      <button class="btn coral block" type="submit">${T("כניסה", "Sign in")}</button>
+      <div class="msg err" id="am"></div>
+    </form>
+    <p class="foot"><button class="link" id="setup" style="font-weight:500">${T("פעם ראשונה? יצירת סיסמה", "First time? Create a password")}</button> · <a href="#home" style="color:var(--muted)">${T("כניסת משפחה", "Family sign-in")}</a></p>
+  </div></div>`;
+  $("#af").onsubmit = async (e) => {
+    e.preventDefault();
+    $("#am").className = "msg"; $("#am").textContent = T("בודק…", "Checking…");
+    try {
+      const r = await fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "login", email: $("#ae").value, password: $("#ap").value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "net");
+      S.admin = j.token; S.adminEmail = j.email; store.set("nirdi-admin", j.token); store.set("nirdi-admin-email", j.email);
+      location.hash = "#tablets"; route();
+    } catch (err) {
+      $("#am").className = "msg err";
+      $("#am").textContent = err.message === "wrong" ? T("מייל או סיסמה לא נכונים.", "Wrong email or password.") : err.message === "locked" ? T("יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.", "Too many tries. Try again in 15 minutes.") : T("אין חיבור כרגע.", "No connection right now.");
+    }
+  };
+  $("#setup").onclick = () => sheet(`<div style="display:flex;align-items:center;margin-bottom:10px"><h2 style="flex:1">${T("יצירת סיסמה", "Create a password")}</h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>
+    <p style="color:var(--soft);margin:0 0 14px">${T("הסיסמה לא נשלחת לשום מקום. הדף מכין שורה אחת להדבקה ב-SQL Editor של Supabase, עם קוד מוצפן בלבד.", "The password is not sent anywhere. This page makes one line to paste in Supabase's SQL Editor, holding only a scrambled hash.")}</p>
+    <div class="field"><label for="se">${T("מייל", "Email")}</label><input id="se" type="email" dir="ltr" value="${esc($("#ae").value)}"></div>
+    <div class="field"><label for="sp">${T("סיסמה (לפחות 10 תווים)", "Password (10+ characters)")}</label><input id="sp" type="password" autocomplete="new-password" dir="ltr"></div>
+    <button class="btn block" id="mk">${T("הכנת השורה", "Make the line")}</button><div id="sqlOut" style="margin-top:12px"></div>`, (b) => {
+    $("#mk", b).onclick = async () => {
+      const email = $("#se", b).value.trim().toLowerCase(), pw = $("#sp", b).value;
+      if (!/^\S+@\S+\.\S+$/.test(email) || pw.length < 10) { $("#sqlOut", b).innerHTML = `<div class="msg err">${T("מייל תקין וסיסמה של 10 תווים לפחות.", "A valid email and a 10+ character password.")}</div>`; return; }
+      const salt = crypto.getRandomValues(new Uint8Array(16)), it = 210000;
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: it }, key, 256));
+      const b64 = (u) => btoa(String.fromCharCode(...u));
+      const sql = `insert into public.admin_users (email, password_hash) values ('${email.replace(/'/g, "''")}', 'pbkdf2$${it}$${b64(salt)}$${b64(bits)}') on conflict (email) do update set password_hash = excluded.password_hash, failed = 0, locked_until = null;`;
+      $("#sqlOut", b).innerHTML = `<code class="sql">${esc(sql)}</code><button class="btn quiet block" id="cp" style="margin-top:8px">${T("העתקה", "Copy")}</button>`;
+      $("#cp", b).onclick = () => navigator.clipboard.writeText(sql).then(() => toast(T("הועתק", "Copied")));
+    };
+  });
+}
+
+function signOutAdmin(expired) {
+  if (S.admin) fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json", "x-rina-admin": S.admin }, body: '{"mode":"logout"}' }).catch(() => {});
+  S.admin = ""; S.tablet = ""; S.info = null; S.data = {};
+  store.set("nirdi-admin", ""); store.set("nirdi-tablet", "");
+  if (expired) toast(T("הכניסה למסוף פגה. היכנסו שוב.", "Console session ended. Sign in again."), true);
+  location.hash = "#admin";
+}
+
+async function vTablets() {
+  S.tablet = ""; store.set("nirdi-tablet", ""); S.info = null; S.data = {};
+  $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
+    <button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
+    <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("כל הטאבלטים", "All tablets")}</h1><p>${T("לוחצים על טאבלט כדי לפתוח את ההגדרות שלו, בדיוק כמו שהמשפחה רואה.", "Tap a tablet to open its settings, exactly as its family sees them.")}</p></div>
+    <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div></div>`;
+  $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+  $("#out").onclick = () => signOutAdmin();
+  try {
+    const r = await fetch(SERVER + "rina-console", { method: "POST", headers: { "content-type": "application/json", "x-rina-admin": S.admin }, body: '{"mode":"tablets"}' });
+    const j = await r.json();
+    if (!r.ok) { if (j.error === "admin_login") return signOutAdmin(true); throw new Error(); }
+    const colors = ["#d9482b", "#5d4a5f", "#5f7f5c", "#b5654a", "#6b7fa8"];
+    $("#list").innerHTML = (j.tablets || []).map((t, i) => {
+      const h = health(t.last_seen), st = t.status || {};
+      return `<button class="tabletrow" data-id="${esc(t.id)}"><div class="av" style="background:${colors[i % colors.length]}">${esc((t.name || "?").trim()[0] || "?")}</div>
+        <div class="nm" style="flex:1;min-width:0"><b style="display:block">${esc(t.name || T("ללא שם", "No name"))}</b>
+        <span style="color:var(--muted);font-size:14px">${T("גרסה", "Version")} ${esc(t.app_version ?? "–")} · ${t.update_channel === "test" ? T("ערוץ בדיקה", "test channel") : T("ערוץ יציב", "stable channel")}${t.active ? "" : " · " + T("מושבת", "disabled")}</span>
+        <div class="chips"><span class="chip ${h === "ok" ? "on" : "bad"}">${h === "ok" ? "●" : "○"} ${esc(ago(t.last_seen))}</span>${st.battery != null ? `<span class="chip">${T("סוללה", "Battery")} ${esc(st.battery)}%${st.charging ? " ⚡" : ""}</span>` : ""}${t.update_channel === "test" ? `<span class="chip test">${T("בדיקה", "Test")}</span>` : ""}</div></div>
+        ${icon("i-chev", 'style="color:var(--muted)' + (EN ? ';transform:scaleX(-1)' : '') + '"')}</button>`;
+    }).join("") || `<div class="empty">${T("אין טאבלטים.", "No tablets.")}</div>`;
+    $$(".tabletrow").forEach((b) => b.onclick = () => { S.tablet = b.dataset.id; store.set("nirdi-tablet", S.tablet); S.info = null; location.hash = "#home"; });
+  } catch { $("#list").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון. נסו שוב.", "Couldn't load. Try again.")}</div>`; }
+}
+
+// ======================================================================
+// Home
+// ======================================================================
+async function vHome(v) {
+  const h = health(S.info.last_seen);
+  const first = (S.name || "").trim();
+  v.innerHTML = `
+  <div class="card hello"><div class="ava" aria-hidden="true">${esc((displayName()[0] || "R"))}</div>
+    <div><h1>${first ? T("שלום ", "Hello ") + esc(first) : T("שלום", "Hello")}</h1>
+    <div class="meta">${esc(displayName())} · ${h === "ok" ? T("מחובר", "online") : T("לא מחובר", "offline")}, ${T("עודכן", "seen")} ${esc(ago(S.info.last_seen))}${S.info.app_version ? " · " + T("גרסה", "version") + " " + esc(S.info.app_version) : ""}${S.info.battery != null ? " · " + T("סוללה", "battery") + " " + esc(S.info.battery) + "%" : ""}</div></div></div>
+  ${h === "dead" ? `<div class="note" style="margin-bottom:16px">${icon("i-alert")}<div><b>${T("הטאבלט לא התחבר כבר זמן מה.", "The tablet hasn't connected for a while.")}</b> ${T("כדאי לבדוק שהוא דולק ומחובר לחשמל ול-Wi-Fi. שינויים כאן יגיעו אליו כשיתחבר.", "Check that it is on, charging and on Wi-Fi. Changes made here reach it when it reconnects.")}</div></div>` : ""}
+  <div class="tiles">
+    ${tile("photos", "i-photo", T("תמונות", "Photos"))}${tile("people", "i-people", T("אנשי קשר וחירום", "Contacts & emergency"))}${tile("meds", "i-pill", T("תרופות", "Medications"))}
+    ${tile("schedule", "i-cal", T("תוכן אישי", "Personal content"))}${tile("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"))}${tile("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד", "Personal link, change code"), " ")}
+  </div>`;
+  const fill = (k, line, tag, warn) => { const t = $(`[data-tile=${k}]`, v); if (!t) return; $(".v", t).textContent = line; $(".tag", t).textContent = tag || " "; $(".tag", t).classList.toggle("w", !!warn); };
+  loadPhotos().then((p) => fill("photos", T(`${p.length} תמונות במסגרת`, `${p.length} photos in the frame`), p[0] ? T("אחרונה: ", "Latest: ") + (p[0].from || "") + " · " + shortDay(p[0].at) : "")).catch(() => {});
+  loadContacts().then((c) => { const sos = c.filter((x) => x.emergency).map((x) => x.name); fill("people", T(`${c.length} אנשי קשר`, `${c.length} contacts`), sos.length ? T("בחירום: ", "Emergency: ") + sos.join(", ") : T("אף אחד לא מסומן לחירום", "Nobody marked for emergency"), true); }).catch(() => {});
+  loadMeds().then((m) => { const n = nextDose(m.meds || []); const wk = weekStats(m.log || []); fill("meds", n ? T("הבאה: ", "Next: ") + n : T("אין רשימה עדיין", "No list yet"), wk.total ? T(`השבוע: ${wk.taken} מתוך ${wk.total} אושרו`, `This week: ${wk.taken} of ${wk.total} confirmed`) : "", wk.total && wk.taken < wk.total); }).catch(() => {});
+  loadEvents().then((r) => { const on = (r.events || []).filter((e) => e.enabled); fill("schedule", on.length ? T(`${on.length} פעילים`, `${on.length} active`) : T("עוד לא הוגדר", "Not set yet"), ""); }).catch(() => {});
+  Promise.all([loadTalk(), loadButtons()]).then(([t, b]) => fill("rina", t?.mode === "proactive" ? T("יוזמת", "Proactive") : T("רק עונה כשפונים אליה", "Answers only when spoken to"), b?.enabled ? T("כפתורים גדולים: פעילים", "Big buttons: on") : "")).catch(() => {});
+}
+function tile(k, ic, title, line = "…", tag = " ") {
+  return `<a class="tile" href="#${k}" data-tile="${k}"><div class="ic">${icon(ic)}</div><b>${esc(title)}</b><div class="v">${esc(line)}</div><div class="tag">${esc(tag)}</div></a>`;
+}
+function shortDay(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), today = new Date();
+  const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (diff === 0) return T("היום", "today"); if (diff === 1) return T("אתמול", "yesterday");
+  return d.toLocaleDateString(T("he-IL", "en-GB"), { day: "numeric", month: "numeric" });
+}
+
+// ======================================================================
+// Photos
+// ======================================================================
+async function vPhotos(v) {
+  v.innerHTML = `<div class="ph"><div class="row"><h1>${T("תמונות במסגרת", "Photos in the frame")}</h1><label class="btn coral" for="pf">${icon("i-plus")}${T("הוספת תמונות", "Add photos")}</label></div>
+    <p>${T("תמונות שמעלים כאן מופיעות על הטאבלט תוך כמה דקות. אפשר לבחור כמה בבת אחת.", "Photos added here show on the tablet within a few minutes. You can pick several at once.")}</p></div>
+    <input id="pf" type="file" accept="image/*" multiple hidden>
+    <div class="drop" id="drop">${icon("i-photo", 'style="width:34px;height:34px;color:var(--coral)"')}<p>${T("גררו לכאן תמונות, או", "Drag photos here, or")}</p><label class="btn" for="pf">${T("בחירה מהטלפון או מהמחשב", "Choose from phone or computer")}</label><div class="msg" id="upMsg"></div></div>
+    <div style="display:flex;align-items:center;gap:12px;margin:22px 0 12px;flex-wrap:wrap"><h2 style="flex:1" id="cnt">&nbsp;</h2>
+      <div class="seg" role="group"><button class="on" data-f="all">${T("הכל", "All")}</button><button data-f="mine">${T("שהעליתי", "Mine")}</button></div></div>
+    <div class="photos" id="grid"><div class="empty" style="grid-column:1/-1"><span class="spin"></span></div></div>`;
+  let filter = "all";
+  const draw = (photos) => {
+    const list = filter === "mine" ? photos.filter((p) => S.name && p.from === S.name) : photos;
+    $("#cnt", v).textContent = T(`${photos.length} תמונות`, `${photos.length} photos`);
+    $("#grid", v).innerHTML = list.length ? list.map((p) => `<figure class="ph-it" style="margin:0"><img src="${esc(p.url)}" alt="" loading="lazy">
+      <button class="x" data-id="${esc(p.id)}" aria-label="${T("הסרה מהטאבלט", "Remove from tablet")}">${icon("i-x")}</button>
+      <figcaption class="by">${esc(p.from || "")}${p.from ? " · " : ""}${esc(shortDay(p.at))}</figcaption></figure>`).join("")
+      : `<div class="empty" style="grid-column:1/-1">${T("עוד אין תמונות.", "No photos yet.")}</div>`;
+    $$(".x", v).forEach((b) => b.onclick = async () => {
+      if (!(await confirmSheet(T("להסיר את התמונה?", "Remove this photo?"), T("היא תרד מהמסגרת בטאבלט.", "It will leave the tablet's photo frame."), T("הסרה", "Remove"), true))) return;
+      await photosApi({ mode: "remove", id: b.dataset.id }).catch(() => {});
+      delete S.data.photos; draw(await loadPhotos());
+    });
+  };
+  $$(".seg button", v).forEach((b) => b.onclick = async () => { filter = b.dataset.f; $$(".seg button", v).forEach((x) => x.classList.toggle("on", x === b)); draw(await loadPhotos()); });
+  const upload = async (files) => {
+    files = files.filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    let added = 0, dup = 0, failed = 0;
+    const m = $("#upMsg", v);
+    for (let i = 0; i < files.length; i++) {
+      m.className = "msg"; m.innerHTML = `<span class="spin"></span> ` + esc(T(`מעלה ${i + 1} מתוך ${files.length}…`, `Uploading ${i + 1} of ${files.length}…`));
+      try { const p = await preparePhoto(files[i]); const r = await photosApi({ mode: "upload", image: p.image, dhash: p.dhash, from: S.name || (asAdmin() ? "Nirdi" : "") }); r.duplicate ? dup++ : added++; }
+      catch { failed++; }
+    }
+    const parts = [];
+    if (added) parts.push(added === 1 ? T("תמונה אחת נוספה", "1 photo added") : T(`${added} תמונות נוספו`, `${added} photos added`));
+    if (dup) parts.push(dup === 1 ? T("אחת כבר הייתה, לא הוספתי שוב", "1 was already there") : T(`${dup} כבר היו, לא הוספתי שוב`, `${dup} were already there`));
+    if (failed) parts.push(failed === 1 ? T("אחת לא עלתה", "1 failed") : T(`${failed} לא עלו`, `${failed} failed`));
+    m.className = "msg " + (failed ? "err" : "ok"); m.textContent = parts.join(". ") + ".";
+    $("#pf", v).value = ""; delete S.data.photos; draw(await loadPhotos());
+  };
+  $("#pf", v).onchange = (e) => upload([...e.target.files]);
+  const drop = $("#drop", v);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("dropping"); };
+  drop.ondragleave = () => drop.classList.remove("dropping");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("dropping"); upload([...e.dataTransfer.files]); };
+  try { draw(await loadPhotos()); } catch { $("#grid", v).innerHTML = `<div class="empty" style="grid-column:1/-1">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; }
+}
+// Resize on the phone (long side 1920px, JPEG) so uploads are small and EXIF (incl. location) is dropped.
+async function preparePhoto(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const s = document.createElement("canvas"); s.width = 9; s.height = 8;
+  const sx = s.getContext("2d"); sx.drawImage(bmp, 0, 0, 9, 8);
+  const px = sx.getImageData(0, 0, 9, 8).data;
+  const grey = (x, y) => { const i = (y * 9 + x) * 4; return px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114; };
+  let bits = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += grey(x, y) > grey(x + 1, y) ? "1" : "0";
+  let dhash = "";
+  for (let i = 0; i < 64; i += 4) dhash += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+  const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.readAsDataURL(blob); });
+  return { image: b64, dhash };
+}
+
+// ======================================================================
+// Contacts & emergency
+// ======================================================================
+const AV = ["#d9482b", "#5f7f5c", "#5d4a5f", "#b5654a", "#6b7fa8", "#a87d9a"];
+const showPhone = (p) => (p && p.startsWith("972") ? "0" + p.slice(3) : p || "");
+async function vPeople(v) {
+  v.innerHTML = `<div class="ph"><div class="row"><h1>${T("אנשי קשר וחירום", "Contacts & emergency")}</h1><button class="btn coral" id="add">${icon("i-plus")}${T("איש קשר", "Contact")}</button></div>
+    <p>${T("למי רינה יכולה לשלוח הודעה או להתקשר בוואטסאפ, למשל \"רינה, תתקשרי לאורנה\". היא תמיד שואלת \"לשלוח?\" או \"להתקשר?\" קודם.", "Who Rina can message or call on WhatsApp, e.g. \"Rina, call Sarah\". She always asks \"Send it?\" or \"Call?\" first.")}</p></div>
+    <div class="card" id="list"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card"><h2>${T("כשאומרים \"רינה, עזרה\"", "When someone says \"Rina, help\"")}</h2>
+      <p class="lead">${T("רינה שולחת הודעה לכל המסומנים \"בחירום\" ומתקשרת אליהם לפי הסדר ברשימה, עד שמישהו עונה (עד שני סבבים). אם אף אחד לא מסומן, היא מתקשרת לכל הרשימה.", "Rina messages everyone marked \"Emergency\" and calls them in list order until someone answers (up to two rounds). If nobody is marked, she calls the whole list.")}</p>
+      <div class="note">${icon("i-alert")}<div><b>${T("לטאבלט אין כרטיס SIM,", "The tablet has no SIM card,")}</b> ${T("ולכן הוא לא יכול לחייג למד״א (101). זו תוספת, לא תחליף ללחצן מצוקה.", "so it cannot dial emergency services. This is an extra, not a replacement for a medical alert button.")}</div></div>
+      ${helpBox(T("איך בודקים בלי להבהיל?", "How to test without alarming anyone?"), T("אומרים לרינה \"בדיקת חירום\". היא עוברת על כל השלבים ושולחת הודעה שמסומנת כבדיקה.", "Say \"Rina, emergency test\". She runs every step and marks the message as a test."))}
+      ${helpBox(T("מה זה \"עונה לבד\"?", "What is \"Auto-answer\"?"), T("כשהאדם הזה מתקשר בוואטסאפ, רינה עונה בעצמה אחרי כמה צלצולים, בלי שצריך לגעת בטאבלט. השם צריך להיות כמו בוואטסאפ, או שהמספר יתאים.", "When this person calls on WhatsApp, Rina answers by herself after a few rings, no touch needed. The name must match WhatsApp, or the number must match."))}
+    </div>`;
+  let list;
+  try { list = (await loadContacts()).map((c) => ({ ...c })); } catch { $("#list", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const save = async (next) => {
+    const r = await eventsApi({ mode: "contacts_save", contacts: next.map((c) => ({ name: c.name, phone: c.phone, auto_answer: !!c.auto_answer, emergency: !!c.emergency })) });
+    const dropped = next.length - (r.contacts || []).length;
+    S.data.contacts = r.contacts || []; list = S.data.contacts.map((c) => ({ ...c })); draw();
+    toast(dropped ? T(`נשמר, אבל ${dropped} בלי שם או מספר תקין לא נשמרו.`, `Saved, but ${dropped} without a name or valid number were skipped.`) : SAVED(), dropped);
+  };
+  const draw = () => {
+    let sosN = 0;
+    $("#list", v).innerHTML = list.length ? list.map((c, i) => {
+      const n = c.emergency ? ++sosN : 0;
+      return `<div class="person"><div class="order"><button data-up="${i}" aria-label="${T("למעלה", "Up")}" ${i ? "" : "disabled"}>${icon("i-up")}</button><button data-down="${i}" aria-label="${T("למטה", "Down")}" ${i < list.length - 1 ? "" : "disabled"}>${icon("i-down")}</button></div>
+      <div class="av" style="background:${AV[i % AV.length]}">${esc((c.name || "?")[0])}</div>
+      <div class="nm"><b>${esc(c.name)}</b><span>${esc(showPhone(c.phone))}</span><div class="chips">
+        <span class="chip ${c.auto_answer ? "on" : ""}">${c.auto_answer ? "✓ " : ""}${T("עונה לבד", "Auto-answer")}</span>
+        <span class="chip sos ${c.emergency ? "on" : ""}">${c.emergency ? "✓ " : ""}${T("בחירום", "Emergency")}${n ? " · " + n : ""}</span></div></div>
+      <button class="ibtn" data-edit="${i}" aria-label="${T("עריכה", "Edit")}">${icon("i-edit")}</button></div>`;
+    }).join("") : `<div class="empty">${T("עוד אין אנשי קשר. הוסיפו את מי שרינה צריכה להכיר.", "No contacts yet. Add the people Rina should know.")}</div>`;
+    $$("[data-edit]", v).forEach((b) => b.onclick = () => edit(+b.dataset.edit));
+    const move = async (i, d) => { const n = list.slice(); [n[i], n[i + d]] = [n[i + d], n[i]]; try { await save(n); } catch { toast(FAILED(), true); } };
+    $$("[data-up]", v).forEach((b) => b.onclick = () => move(+b.dataset.up, -1));
+    $$("[data-down]", v).forEach((b) => b.onclick = () => move(+b.dataset.down, 1));
+  };
+  const edit = (i) => {
+    const c = i >= 0 ? list[i] : { name: "", phone: "", auto_answer: false, emergency: false };
+    sheet(`<div style="display:flex;align-items:center;margin-bottom:16px"><h2 style="flex:1">${i >= 0 ? esc(c.name) : T("איש קשר חדש", "New contact")}</h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>
+      <div class="field"><label for="cn">${T("שם, כמו שהוא מופיע בוואטסאפ", "Name, as it appears in WhatsApp")}</label><input id="cn" value="${esc(c.name)}" placeholder="${T("למשל אייל", "e.g. Sarah")}"></div>
+      <div class="field"><label for="cp">${T("טלפון", "Phone")}</label><input id="cp" type="tel" dir="ltr" value="${esc(showPhone(c.phone))}" placeholder="050-1234567"></div>
+      <div class="sw"><div class="t"><b>${T("עונה לבד", "Auto-answer")}</b><span>${T("כשמתקשרים ממנו בוואטסאפ, רינה עונה אחרי כמה צלצולים", "When they call on WhatsApp, Rina answers after a few rings")}</span></div>${toggle('id="ca"', c.auto_answer)}</div>
+      <div class="sw"><div class="t"><b>${T("בחירום", "Emergency")}</b><span>${T("מקבל הודעה ושיחה כשאומרים \"רינה, עזרה\". הסדר נקבע לפי הרשימה.", "Gets a message and a call on \"Rina, help\". Order follows the list.")}</span></div>${toggle('id="ce"', c.emergency)}</div>
+      <div class="msg err" id="cm"></div>
+      <div style="display:flex;gap:10px;margin-top:10px"><button class="btn coral" style="flex:1" id="cs">${T("שמירה", "Save")}</button>${i >= 0 ? `<button class="btn quiet" id="cd">${T("מחיקה", "Delete")}</button>` : ""}</div>`, (b) => {
+      $("#cs", b).onclick = async () => {
+        const n = { name: $("#cn", b).value.trim(), phone: $("#cp", b).value.trim(), auto_answer: $("#ca", b).checked, emergency: $("#ce", b).checked };
+        if (!n.name || !n.phone) { $("#cm", b).textContent = T("צריך שם ומספר טלפון.", "A name and a phone number are needed."); return; }
+        const next = list.slice(); i >= 0 ? (next[i] = n) : next.push(n);
+        $("#cs", b).disabled = true;
+        try { await save(next); closeSheet(); } catch { $("#cs", b).disabled = false; $("#cm", b).textContent = FAILED(); }
+      };
+      if (i >= 0) $("#cd", b).onclick = async () => { const next = list.filter((_, k) => k !== i); try { await save(next); closeSheet(); } catch { $("#cm", b).textContent = FAILED(); } };
+    });
+  };
+  $("#add", v).onclick = () => edit(-1);
+  draw();
+}
+
+// ======================================================================
+// Medications
+// ======================================================================
+function nextDose(meds) {
+  const now = new Date(), hm = now.toTimeString().slice(0, 5);
+  const all = meds.flatMap((m) => (m.times || []).map((t) => ({ t, name: m.name }))).sort((a, b) => a.t.localeCompare(b.t));
+  if (!all.length) return "";
+  const n = all.find((x) => x.t > hm) || all[0];
+  return `${n.name.split(" ")[0]} ${T("ב-", "at ")}${n.t}`;
+}
+function weekStats(log) {
+  const slots = {}; for (const l of log) { const k = new Date(l.at).toDateString() + l.slot; if (slots[k] !== "taken") slots[k] = l.status; }
+  const v = Object.values(slots); return { total: v.length, taken: v.filter((x) => x === "taken").length };
+}
+async function vMeds(v) {
+  v.innerHTML = `<div class="ph"><div class="row"><h1>${T("תרופות", "Medications")}</h1><label class="btn ghost" for="mp">${icon("i-camera")}${T("צילום רשימה מקופת החולים", "Photograph the medication list")}</label></div>
+    <p>${T("רינה מזכירה בשעות שנקבעו כאן ושואלת אם התרופה נלקחה.", "Rina reminds at the times set here and asks whether it was taken.")}</p></div>
+    <input id="mp" type="file" accept="image/*" capture="environment" hidden>
+    <div class="msg" id="readMsg" style="margin:-6px 0 10px"></div>
+    <div class="grid2"><div class="card" id="listCard"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card"><h2>${T("השבוע האחרון", "Last 7 days")}</h2><p class="lead">${T("האם אושר שהתרופה נלקחה, לפי תזכורת.", "Whether each reminder was confirmed as taken.")}</p><div id="week"></div></div></div>`;
+  let m;
+  try { m = await loadMeds(); } catch { $("#listCard", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const meds = m.meds || [];
+  const showList = () => {
+    const f = m.findings || [];
+    $("#listCard", v).innerHTML = `<div style="display:flex;align-items:center"><h2 style="flex:1">${T("הרשימה", "The list")}</h2><button class="link" id="ed">${meds.length ? T("עריכה", "Edit") : ""}</button></div>
+      <div style="margin-top:8px">${meds.length ? meds.map((x) => `<div class="med"><div class="pillic">${icon("i-pill")}</div><div class="nm"><b>${esc(x.name)}</b><span>${esc([x.dose, x.with_food, x.purpose].filter(Boolean).join(" · "))}</span></div>
+        <div class="times">${(x.times || []).length ? x.times.map((t) => `<span class="time">${esc(t)}</span>`).join("") : `<span class="chip">${T("בלי שעה", "No time")}</span>`}</div></div>`).join("")
+        : `<div class="empty">${T("עוד אין רשימה. צלמו את רשימת התרופות מקופת החולים, או ", "No list yet. Photograph the medication list, or ")}<button class="link" id="ed2">${T("הקלידו ידנית", "type it in")}</button>.</div>`}</div>
+      ${f.length ? `<div class="find"><b>${T("כדאי לשאול את הרופא:", "Worth asking the doctor:")}</b>${f.map((x) => `<div style="margin-top:6px"><b style="color:var(--ink)">${esc((x.meds || []).join(" + "))}</b> · ${esc(x.note)}</div>`).join("")}
+        <small style="color:var(--muted);display:block;margin-top:6px">${T("בדיקה אוטומטית לפי מידע כללי. לא מחליפה רופא או רוקח, ואין לשנות טיפול בלי להתייעץ.", "An automatic check from general information. Not a substitute for a doctor or pharmacist; don't change treatment without asking.")}</small></div>`
+        : meds.length ? `<p class="lead" style="margin-top:12px">${T("בבדיקת השילובים לא נמצא משהו מיוחד.", "The combination check found nothing special.")}</p>` : ""}`;
+    $("#ed", v).onclick = () => editor(meds);
+    $("#ed2", v)?.addEventListener("click", () => editor([]));
+  };
+  const editor = (rows, note) => {
+    const row = (x) => `<div class="medrow"><input class="f-name" placeholder="${T("שם התרופה והחוזק", "Name and strength")}" value="${esc(x.name)}">
+      <div class="row2"><input class="f-dose" placeholder="${T("כמה (למשל כדור 1)", "How much (e.g. 1 tablet)")}" value="${esc(x.dose)}"><input class="f-times ltr" placeholder="08:00, 20:00" value="${esc((x.times || []).join(", "))}"></div>
+      <div class="row2"><input class="f-food" placeholder="${T("לפני/עם/אחרי האוכל", "Before/with/after food")}" value="${esc(x.with_food)}"><button class="btn quiet f-del" type="button">${T("מחיקה", "Delete")}</button></div></div>`;
+    $("#listCard", v).innerHTML = `<h2>${T("עריכת הרשימה", "Edit the list")}</h2>${note ? `<p class="msg ok">${esc(note)}</p>` : ""}
+      <p class="lead">${T("בדקו כל שורה מול הרשימה המקורית. שעות כמו 08:00, 20:00. בלי שעה = בלי תזכורת.", "Check each line against the original. Times like 08:00, 20:00. No time = no reminder.")}</p>
+      <div id="rows">${rows.map(row).join("")}</div><button class="btn quiet" id="addRow">${icon("i-plus")}${T("תרופה", "Medication")}</button>`;
+    $("#addRow", v).onclick = () => { $("#rows", v).insertAdjacentHTML("beforeend", row({})); markDirty(); };
+    $("#rows", v).onclick = (e) => { if (e.target.closest(".f-del")) { e.target.closest(".medrow").remove(); markDirty(); } };
+    $("#rows", v).oninput = () => markDirty();
+    const markDirty = () => setDirty(T("רשימת התרופות לא נשמרה", "The medication list is not saved"), async () => {
+      const list = $$(".medrow", v).map((el) => ({ name: $(".f-name", el).value.trim(), dose: $(".f-dose", el).value.trim(),
+        times: $(".f-times", el).value.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean).map((t) => (/^\d:\d\d$/.test(t) ? "0" + t : t)),
+        with_food: $(".f-food", el).value.trim(), purpose: "" })).filter((x) => x.name);
+      const bad = list.find((x) => x.times.some((t) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)));
+      if (bad) { const e = new Error("check"); e.detail = T(`שעה לא תקינה אצל ${bad.name}. כתבו למשל 08:00.`, `Invalid time for ${bad.name}. Write e.g. 08:00.`); throw e; }
+      await medsApi({ mode: "save", meds: list, from: S.name });
+      delete S.data.meds; setTimeout(() => vMeds(v), 50);
+    });
+    markDirty();
+  };
+  $("#mp", v).onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const msg = $("#readMsg", v); msg.className = "msg"; msg.innerHTML = `<span class="spin"></span> ` + esc(T("קורא את הרשימה… (עד דקה)", "Reading the list… (up to a minute)"));
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas"); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+      const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.readAsDataURL(blob); });
+      const r = await medsApi({ mode: "read", image: b64 });
+      msg.textContent = "";
+      if (r.meds?.length) editor(r.meds, T(`זיהיתי ${r.meds.length} תרופות. בדקו כל שורה לפני השמירה.`, `Found ${r.meds.length} medications. Check each line before saving.`));
+      else { msg.className = "msg err"; msg.textContent = T("לא הצלחתי לקרוא. נסו צילום ישר וחד יותר.", "Couldn't read it. Try a straighter, sharper photo."); }
+    } catch { msg.className = "msg err"; msg.textContent = T("הקריאה נכשלה. נסו שוב.", "Reading failed. Try again."); }
+    e.target.value = "";
+  };
+  // Week grid: rows = reminder times, columns = last 7 days.
+  const times = [...new Set(meds.flatMap((x) => x.times || []))].sort();
+  const log = m.log || [];
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
+  const cell = (d, t) => {
+    const hits = log.filter((l) => l.slot === t && new Date(l.at).toDateString() === d.toDateString());
+    if (hits.some((l) => l.status === "taken")) return `<div class="c ok" title="${T("נלקחה", "Taken")}">✓</div>`;
+    if (hits.length) return `<div class="c no" title="${T("לא אושרה", "Not confirmed")}">✕</div>`;
+    return `<div class="c na"></div>`;
+  };
+  const dn = (d) => d.toLocaleDateString(T("he-IL", "en-GB"), { weekday: "short" });
+  $("#week", v).innerHTML = times.length ? `<div class="week"><div></div>${days.map((d) => `<div class="h">${esc(dn(d))}</div>`).join("")}
+    ${times.map((t) => `<div class="s ltr">${esc(t)}</div>` + days.map((d) => cell(d, t)).join("")).join("")}</div>
+    <div class="legend"><span><i class="c ok" style="display:inline-block;width:12px;height:12px;vertical-align:middle"></i> ${T("נלקחה", "Taken")}</span><span><i class="c no" style="display:inline-block;width:12px;height:12px;vertical-align:middle"></i> ${T("לא אושרה", "Not confirmed")}</span><span><i class="c na" style="display:inline-block;width:12px;height:12px;vertical-align:middle"></i> ${T("אין מידע", "No data")}</span></div>`
+    : `<div class="empty">${T("עוד אין תזכורות.", "No reminders yet.")}</div>`;
+  showList();
+}
+
+// ======================================================================
+// Personal content (weekly program, Shabbat, holidays, birthdays)
+// ======================================================================
+const HOLIDAYS = [
+  ["rosh_hashana", "ראש השנה", "שנה טובה, תפוח בדבש, הנה באה השנה", "Rosh Hashanah", "Rosh Hashanah songs"],
+  ["sukkot", "סוכות", "סוכה לי סוכה, ושאבתם מים בששון, שמחת תורה", "Sukkot", "Sukkot songs"],
+  ["hanukkah", "חנוכה", "מעוז צור, סביבון סוב סוב סוב, באנו חושך לגרש, חנוכה חג יפה, נר לי נר לי, מי ימלל", "Hanukkah", "Hanukkah songs, Maoz Tzur"],
+  ["tu_bishvat", "ט״ו בשבט", "השקדייה פורחת, ט״ו בשבט הגיע", "Tu BiShvat", "Tu BiShvat songs"],
+  ["purim", "פורים", "שושנת יעקב, ליצן קטן, חג פורים חג פורים", "Purim", "Purim songs"],
+  ["pesach", "פסח", "מה נשתנה, דיינו, אחד מי יודע, חד גדיא", "Passover", "Passover songs, Dayenu, Chad Gadya"],
+  ["independence", "יום העצמאות", "ירושלים של זהב, הבאנו שלום עליכם, אנחנו שנינו מאותו הכפר, שיר לשלום", "Israel Independence Day", "Israeli songs, Jerusalem of Gold"],
+  ["shavuot", "שבועות", "סלינו על כתפינו, ביכורים", "Shavuot", "Shavuot songs"],
+];
+const DAYS = () => (EN ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"]);
+const MONTHS = () => (EN ? ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  : ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"]);
+const SHABBAT_Q = () => T("שלום עליכם, לכה דודי, יום זה לישראל, יה ריבון", "Shalom Aleichem, Lecha Dodi, Shabbat songs");
+const fmtDate = (d) => { try { return new Date(d + "T12:00:00").toLocaleDateString(T("he-IL", "en-GB"), { day: "numeric", month: "long" }); } catch { return d; } };
+
+async function vSchedule(v) {
+  v.innerHTML = `<div class="ph"><div class="row"><h1>${T("תוכן אישי", "Personal content")}</h1><button class="btn coral" id="add">${icon("i-plus")}${T("הוספה", "Add")}</button></div>
+    <p>${T("תוכנית קבועה בשבוע, מוזיקה לפני חגים ושבת, וימי הולדת. משפחה או מטפל יכולים לקבוע את זה מכל מקום. רינה אף פעם לא קוטעת שיחה ולא מנגנת בלילה.", "A weekly program, music before holidays and Shabbat, and birthdays. Family or a therapist can set this from anywhere. Rina never interrupts a conversation and doesn't play at night.")}</p></div>
+    <div class="card" id="list"><div class="empty"><span class="spin"></span></div></div>`;
+  let r;
+  try { r = await loadEvents(); } catch { $("#list", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const dates = Object.fromEntries((r.holidays || []).map((h) => [h.key, h.date]));
+  // Working copy: every holiday + Shabbat always present (off by default), like the old page.
+  let ev = (r.events || []).map((e) => ({ ...e }));
+  for (const [key, , q, , qEn] of HOLIDAYS) if (!ev.find((e) => e.kind === "holiday" && e.holiday === key)) ev.push({ kind: "holiday", holiday: key, enabled: false, days_before: 7, at_time: "11:00", minutes: 15, query: EN ? qEn : q });
+  if (!ev.find((e) => e.kind === "shabbat")) ev.push({ kind: "shabbat", enabled: false, minutes: 30, query: SHABBAT_Q() });
+  const markDirty = () => setDirty(T("התוכן האישי לא נשמר", "Personal content is not saved"), async () => {
+    const bad = ev.find((e) => e.kind === "weekly" && (!e.name || !e.weekdays || !e.query)) || ev.find((e) => e.kind === "birthday" && (!e.name || !e.day));
+    if (bad) { const e = new Error("check"); e.detail = bad.kind === "weekly" ? T("בכל תוכן קבוע צריך שם, ימים ומה לנגן.", "Each weekly item needs a name, days and what to play.") : T("בכל יום הולדת צריך שם, יום וחודש.", "Each birthday needs a name, a day and a month."); throw e; }
+    const res = await eventsApi({ mode: "save", events: ev, lang: T("he", "en") });
+    delete S.data.events; if (res.events) S.data.events = { ...r, events: res.events };
+  });
+  const hName = (key) => { const h = HOLIDAYS.find((x) => x[0] === key); return h ? (EN ? h[3] : h[1]) : key; };
+  const draw = () => {
+    const sec = (title, items) => items.length ? `<div class="sec">${title}</div>` + items.join("") : "";
+    const row = (e, i, whenBig, whenSmall, title, sub) => `<div class="ev ${e.enabled === false ? "off" : ""}" data-i="${i}"><div class="when"><b>${esc(whenBig)}</b><small>${esc(whenSmall)}</small></div>
+      <div class="nm"><b>${esc(title)}</b><span>${esc(sub)}</span></div>${toggle(`data-on="${i}" aria-label="${T("פעיל", "On")}"`, e.enabled !== false)}</div>`;
+    const idx = (e) => ev.indexOf(e);
+    const weekly = ev.filter((e) => e.kind === "weekly").map((e) => row(e, idx(e), e.at_time || "", String(e.weekdays || "").split(",").filter(Boolean).map((d) => DAYS()[+d]).join(" "), e.name || T("ללא שם", "No name"), `${e.query || ""} · ${e.minutes || 60} ${T("דק׳", "min")}${e.fresh ? " · " + T("רק תוכן חדש", "recent only") : ""}`));
+    const sh = ev.filter((e) => e.kind === "shabbat").map((e) => row(e, idx(e), String(e.minutes || 30), T("דק׳ לפני", "min before"), T("שירי שבת", "Shabbat songs"), T("לפני הדלקת נרות · ", "Before candle lighting · ") + (e.query || "")));
+    const hol = ev.filter((e) => e.kind === "holiday").map((e) => row(e, idx(e), String(e.days_before ?? 7), T("ימים לפני", "days before"), hName(e.holiday), `${dates[e.holiday] ? fmtDate(dates[e.holiday]) + " · " : ""}${e.at_time || ""} · ${e.minutes || 15} ${T("דק׳", "min")}`));
+    const bd = ev.filter((e) => e.kind === "birthday").map((e) => { const [mm, dd] = String(e.day || "").split("-"); return row(e, idx(e), dd && mm ? `${+dd}.${+mm}` : "?", e.year ? String(e.year) : "", e.name || "", `${e.query || ""} · ${e.at_time || ""}`); });
+    $("#list", v).innerHTML = sec(T("כל שבוע", "Every week"), weekly) + sec(T("שבת וחגים", "Shabbat & holidays"), [...sh, ...hol]) + sec(T("ימי הולדת", "Birthdays"), bd) || `<div class="empty">—</div>`;
+    $$("[data-on]", v).forEach((c) => { c.onclick = (e) => e.stopPropagation(); c.onchange = () => { ev[+c.dataset.on].enabled = c.checked; draw(); markDirty(); }; });
+    $$(".ev", v).forEach((el) => el.onclick = (e) => { if (!e.target.closest(".tg")) edit(+el.dataset.i); });
+  };
+  const edit = (i) => {
+    const e = ev[i], k = e.kind;
+    const f = (id, label, val, type = "text", extra = "") => `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val ?? "")}" ${extra}></div>`;
+    let body = "";
+    if (k === "weekly") {
+      const on = String(e.weekdays || "").split(",");
+      body = f("e-name", T("מה זה", "What it is"), e.name, "text", `placeholder="${T("למשל קונצרט קלאסי", "e.g. classical concert")}"`) +
+        `<div class="field"><label>${T("באילו ימים", "Which days")}</label><div class="days">${DAYS().map((d, n) => `<label><input type="checkbox" class="e-day" value="${n}" ${on.includes(String(n)) ? "checked" : ""}><span>${d}</span></label>`).join("")}</div></div>` +
+        `<div class="row2">${f("e-time", T("בשעה", "At"), e.at_time || "20:00", "time")}${f("e-min", T("כמה דקות", "Minutes"), e.minutes || 60, "number", 'min="5" max="120"')}</div>` +
+        f("e-q", T("מה לנגן (חיפוש ביוטיוב)", "What to play (YouTube search)"), e.query, "text", `placeholder="${T("למשל קונצרט פסנתר שופן", "e.g. Chopin piano concert")}"`) +
+        `<div class="sw"><div class="t"><b>${T("רק תוכן חדש", "Only recent content")}</b><span>${T("מהשבוע האחרון, לחדשות ואקטואליה", "From the last week, for news and current affairs")}</span></div>${toggle('id="e-fresh"', e.fresh)}</div>`;
+    } else if (k === "holiday") {
+      body = `<p class="lead">${dates[e.holiday] ? fmtDate(dates[e.holiday]) : ""}</p><div class="row3">${f("e-days", T("ימים לפני", "Days before"), e.days_before ?? 7, "number", 'min="0" max="30"')}${f("e-time", T("בשעה", "At"), e.at_time || "11:00", "time")}${f("e-min", T("דקות", "Minutes"), e.minutes || 15, "number", 'min="5" max="120"')}</div>` + f("e-q", T("מה לנגן", "What to play"), e.query);
+    } else if (k === "shabbat") {
+      body = `<p class="lead">${T("מתחיל לפני הדלקת הנרות ועוצר בהדלקה.", "Starts before candle lighting and stops at lighting time.")}</p>` + f("e-min", T("כמה דקות לפני", "Minutes before"), e.minutes || 30, "number", 'min="5" max="120"') + f("e-q", T("מה לנגן", "What to play"), e.query);
+    } else {
+      const [mm, dd] = String(e.day || "").split("-").map((x) => +x || 0);
+      body = f("e-name", T("של מי", "Whose"), e.name, "text", `placeholder="${T("למשל אורנה", "e.g. Sarah")}"`) +
+        `<div class="row3"><div class="field"><label for="e-d">${T("יום", "Day")}</label><select id="e-d"><option value=""></option>${Array.from({ length: 31 }, (_, n) => `<option ${dd === n + 1 ? "selected" : ""}>${n + 1}</option>`).join("")}</select></div>
+        <div class="field"><label for="e-m">${T("חודש", "Month")}</label><select id="e-m"><option value=""></option>${MONTHS().map((n, x) => `<option value="${x + 1}" ${mm === x + 1 ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+        ${f("e-y", T("שנת לידה", "Birth year"), e.year || "", "number", `min="1900" max="${new Date().getFullYear()}" placeholder="${T("לא חובה", "optional")}"`)}</div>
+        <div class="row2">${f("e-time", T("בשעה", "At"), e.at_time || "09:00", "time")}${f("e-min", T("דקות", "Minutes"), e.minutes || 15, "number", 'min="5" max="120"')}</div>` +
+        f("e-q", T("מה לנגן", "What to play"), e.query || T("היום יום הולדת, יום הולדת שמח", "Happy Birthday song"));
+    }
+    const title = k === "weekly" ? (e.name || T("תוכן קבוע", "Weekly item")) : k === "holiday" ? hName(e.holiday) : k === "shabbat" ? T("שירי שבת", "Shabbat songs") : (e.name || T("יום הולדת", "Birthday"));
+    sheet(`<div style="display:flex;align-items:center;margin-bottom:12px"><h2 style="flex:1">${esc(title)}</h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>${body}
+      <div class="msg err" id="em"></div><div style="display:flex;gap:10px;margin-top:8px"><button class="btn coral" style="flex:1" id="es">${T("אישור", "Done")}</button>${k === "weekly" || k === "birthday" ? `<button class="btn quiet" id="ed">${T("מחיקה", "Delete")}</button>` : ""}</div>`, (b) => {
+      const g = (id) => $("#" + id, b);
+      $("#es", b).onclick = () => {
+        if (g("e-name")) e.name = g("e-name").value.trim();
+        if (g("e-time")) e.at_time = g("e-time").value;
+        if (g("e-min")) e.minutes = +g("e-min").value || e.minutes;
+        if (g("e-q")) e.query = g("e-q").value.trim();
+        if (g("e-days")) e.days_before = +g("e-days").value;
+        if (k === "weekly") { e.weekdays = $$(".e-day:checked", b).map((c) => c.value).join(","); e.fresh = g("e-fresh").checked; if (!e.name || !e.weekdays || !e.query) { g("em").textContent = T("צריך שם, ימים ומה לנגן.", "A name, days and what to play are needed."); return; } }
+        if (k === "birthday") {
+          const dd = +g("e-d").value, mm = +g("e-m").value;
+          if (!e.name || !dd || !mm || dd > new Date(2000, mm, 0).getDate()) { g("em").textContent = T("צריך שם, יום וחודש (תאריך שקיים).", "A name, a day and a month (a real date) are needed."); return; }
+          e.day = String(mm).padStart(2, "0") + "-" + String(dd).padStart(2, "0"); e.year = +g("e-y").value || 0;
+        }
+        if (e.enabled === undefined) e.enabled = true;
+        closeSheet(); draw(); markDirty();
+      };
+      g("ed")?.addEventListener("click", () => { ev.splice(i, 1); closeSheet(); draw(); markDirty(); });
+    });
+  };
+  $("#add", v).onclick = () => sheet(`<div style="display:flex;align-items:center;margin-bottom:12px"><h2 style="flex:1">${T("מה להוסיף?", "Add what?")}</h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>
+    <button class="btn quiet block" id="aw" style="margin-bottom:10px">${icon("i-cal")}${T("תוכן קבוע בשבוע", "Weekly program item")}</button>
+    <button class="btn quiet block" id="ab">${icon("i-spark")}${T("יום הולדת", "Birthday")}</button>`, (b) => {
+    $("#aw", b).onclick = () => { ev.unshift({ kind: "weekly", enabled: true, name: "", weekdays: "", at_time: "20:00", minutes: 60, query: "", fresh: false }); closeSheet(); edit(0); };
+    $("#ab", b).onclick = () => { ev.push({ kind: "birthday", enabled: true, name: "", day: "", year: 0, at_time: "09:00", minutes: 15, query: T("היום יום הולדת, יום הולדת שמח", "Happy Birthday song") }); closeSheet(); edit(ev.length - 1); };
+  });
+  draw();
+}
+
+// ======================================================================
+// How Rina behaves (talk mode + big buttons)
+// ======================================================================
+const TALK_DEFAULTS = { mode: "responsive", topics: { morning: true, calendar: true, whatsapp: true, weather: true, quiet_check: true, summary: false },
+  max_per_day: 4, quiet_from: "14:00", quiet_to: "16:00", ask_first: true, notify: "", check_by: "11:00", summary_at: "20:00" };
+const BTN_COLORS = ["#2E7D32", "#1565C0", "#EF6C00", "#C62828"];
+const BTN_ACTIONS = () => [["talk", T("לדבר עם רינה", "Talk to Rina"), "i-mic"], ["call", T("להתקשר ל…", "Call…"), "i-phone"], ["music", T("מוזיקה (שוב לחיצה עוצרת)", "Music (press again to stop)"), "i-music"],
+  ["ask", T("שאלה קבועה לרינה", "A fixed question to Rina"), "i-chat"], ["help", T("עזרה (קריאת חירום)", "Help (emergency call)"), "i-alert"], ["stop", T("עצור (גם מנתק שיחה)", "Stop (also hangs up a call)"), "i-stop"]];
+const BTN_DEFAULT = { enabled: false, hold_help: true, keys: [{ action: "talk" }, { action: "call" }, { action: "music" }, { action: "help" }] };
+
+async function vRina(v) {
+  v.innerHTML = `<div class="ph"><h1>${T("איך רינה מתנהגת", "How Rina behaves")}</h1><p>${T("ההגדרות מגיעות לטאבלט תוך כמה דקות.", "Settings reach the tablet within a few minutes.")}</p></div>
+    <div class="card" id="talk"><div class="empty"><span class="spin"></span></div></div><div class="card" id="btns"><div class="empty"><span class="spin"></span></div></div>`;
+  let talk, btn, contacts = [];
+  try { [talk, btn] = await Promise.all([loadTalk(), loadButtons()]); contacts = await loadContacts().catch(() => []); }
+  catch { $("#talk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; $("#btns", v).innerHTML = ""; return; }
+  const t = { ...TALK_DEFAULTS, ...(talk || {}), topics: { ...TALK_DEFAULTS.topics, ...((talk && talk.topics) || {}) } };
+  if (!t.notify) t.notify = (contacts.find((c) => c.emergency) || contacts[0] || {}).name || "";
+  const b = { ...BTN_DEFAULT, ...(btn || {}) }; b.keys = [0, 1, 2, 3].map((i) => ({ ...BTN_DEFAULT.keys[i], ...((btn?.keys || [])[i] || {}) }));
+  const changed = { talk: false, btn: false };
+  const dirty = (which) => { changed[which] = true; setDirty(null, async () => {
+    if (changed.btn) { const miss = b.keys.findIndex((k) => k.action === "call" && !k.name); if (miss >= 0) { const e = new Error("check"); e.detail = T(`בכפתור ${miss + 1} חסר למי להתקשר.`, `Button ${miss + 1}: whom to call is missing.`); throw e; } }
+    if (changed.talk) { const r = await eventsApi({ mode: "talk_save", proactive: t, by: S.name }); S.data.talk = r.proactive || t; changed.talk = false; }
+    if (changed.btn) { const r = await eventsApi({ mode: "buttons_save", buttons: b, by: S.name }); S.data.buttons = r.buttons || b; changed.btn = false; }
+  }); };
+  const TOPICS = [["morning", T("בוקר טוב", "Morning hello"), T("היום, התאריך, מזג האוויר והיומן (מ-8:00)", "Day, date, weather and today's calendar (from 08:00)")],
+    ["calendar", T("יומן", "Calendar"), T("שעה לפני תור, ובערב על מה שיש מחר", "An hour before an appointment, and in the evening for tomorrow")],
+    ["whatsapp", T("הודעה ממשפחה שלא נקראה", "Unread family message"), T("אחרי יותר משעה", "After more than an hour")],
+    ["weather", T("אזהרות מזג אוויר", "Weather warnings"), T("חום, גשם חזק, סערה", "Heat, heavy rain, storm")],
+    ["quiet_check", T("בוקר שקט", "Quiet morning"), T("אם עד השעה שנקבעה אף אחד לא דיבר איתה, היא שואלת אם הכל בסדר. אין תשובה פעמיים? וואטסאפ למשפחה.", "If nobody spoke with her by the set time, she asks if all is well. No answer twice? The family gets a WhatsApp.")],
+    ["summary", T("סיכום יומי למשפחה", "Daily summary to family"), T("בוואטסאפ, בשעה שנקבעה (היא לא שומעת כלום)", "On WhatsApp at the set time (she hears nothing)")]];
+  const drawTalk = () => {
+    const pro = t.mode === "proactive";
+    $("#talk", v).innerHTML = `<h2>${T("מתי רינה מדברת", "When Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה.", "Medication reminders and holiday music work either way.")}</p>
+      <div class="modes"><button class="mode ${pro ? "" : "on"}" data-mode="responsive" aria-pressed="${!pro}">${icon("i-ear")}<b>${T("רק עונה", "Responsive")}</b><span>${T("מדברת רק כשפונים אליה", "Speaks only when spoken to")}</span></button>
+      <button class="mode ${pro ? "on" : ""}" data-mode="proactive" aria-pressed="${pro}">${icon("i-spark")}<b>${T("יוזמת", "Proactive")}</b><span>${T("גם פונה בעצמה כשיש משהו חשוב", "Also speaks up when something matters")}</span></button></div>
+      ${pro ? `<div class="sec">${T("על מה היא פונה", "What she speaks up about")}</div>${TOPICS.map(([k, a, s]) => `<div class="sw"><div class="t"><b>${a}</b><span>${s}</span></div>${toggle(`data-topic="${k}"`, t.topics[k])}</div>`).join("")}
+      <div class="row2" style="margin-top:12px"><div class="field"><label for="checkBy">${T("בדיקת בוקר שקט בשעה", "Quiet-morning check at")}</label><input id="checkBy" type="time" value="${esc(t.check_by)}"></div>
+        <div class="field"><label for="summaryAt">${T("סיכום יומי בשעה", "Daily summary at")}</label><input id="summaryAt" type="time" value="${esc(t.summary_at)}"></div></div>
+      ${helpBox(T("עוד הגדרות: למי נשלחות הודעות, כמה פעמים ביום, שעות שקט", "More: who gets messages, times a day, quiet hours"), `
+        <div class="row2"><div class="field"><label for="notify">${T("הודעות למשפחה אל", "Family messages go to")}</label><select id="notify">${[...new Set([t.notify, ...contacts.map((c) => c.name)])].filter(Boolean).map((n) => `<option ${n === t.notify ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+        <div class="field"><label for="maxPerDay">${T("לכל היותר פעמים ביום", "At most times a day")}</label><select id="maxPerDay">${Array.from({ length: 10 }, (_, i) => `<option ${t.max_per_day === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></div>
+        <div class="field"><label for="quietFrom">${T("שעות שקט מ-", "Quiet hours from")}</label><input id="quietFrom" type="time" value="${esc(t.quiet_from)}"></div>
+        <div class="field"><label for="quietTo">${T("עד", "To")}</label><input id="quietTo" type="time" value="${esc(t.quiet_to)}"></div></div>
+        <div class="sw"><div class="t"><b>${T("שואלת קודם", "Asks first")}</b><span>${T("\"יש לי משהו לספר לך, רוצה לשמוע?\"", "\"I have something to tell you, want to hear?\"")}</span></div>${toggle('id="askFirst"', t.ask_first !== false)}</div>
+        <p style="margin:8px 0 0">${T("מעבר לזה, מצב לילה (22:00 עד 06:00) תמיד שקט. בקול: \"רינה, אל תפריעי לי היום\" משתיקה אותה עד מחר.", "Night mode (22:00 to 06:00) is always quiet. By voice: \"Rina, don't disturb me today\" keeps her quiet until tomorrow.")}</p>`)}` : ""}`;
+    $$("[data-mode]", v).forEach((m) => m.onclick = () => { t.mode = m.dataset.mode; drawTalk(); dirty("talk"); });
+    $$("[data-topic]", v).forEach((c) => c.onchange = () => { t.topics[c.dataset.topic] = c.checked; dirty("talk"); });
+    const bind = (id, key, num) => { const el = $("#" + id, v); if (el) el.onchange = () => { t[key] = num ? +el.value : el.value; dirty("talk"); }; };
+    bind("checkBy", "check_by"); bind("summaryAt", "summary_at"); bind("notify", "notify"); bind("maxPerDay", "max_per_day", true); bind("quietFrom", "quiet_from"); bind("quietTo", "quiet_to");
+    const af = $("#askFirst", v); if (af) af.onchange = () => { t.ask_first = af.checked; dirty("talk"); };
+  };
+  const drawBtns = () => {
+    const A = BTN_ACTIONS();
+    $("#btns", v).innerHTML = `<div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1"><h2>${T("כפתורים גדולים", "Big buttons")}</h2>
+      <p class="lead" style="margin:2px 0 0">${T("למי שקשה לו לדבר או ללחוץ במדויק (פרקינסון, רעד, קול חלש). שורה של 4 כפתורים מתחת לתמונות, וגם קופסת כפתורים בבלוטות'. לחיצה אחת, פעולה אחת.", "For someone who finds talking or precise tapping hard (Parkinson's, tremor, a weak voice). A row of 4 buttons under the photos, and a Bluetooth button box. One press, one action.")}</p></div>${toggle('id="btnOn" aria-label="' + T("להציג את הכפתורים", "Show the buttons") + '"', b.enabled)}</div>
+      <div class="keys" style="margin-top:14px;${b.enabled ? "" : "opacity:.45"}">${b.keys.map((k, i) => { const a = A.find((x) => x[0] === k.action) || A[0];
+        const label = k.action === "call" && k.name ? T("להתקשר ל", "Call ") + k.name : k.action === "ask" && k.text ? k.text : a[1].replace(/ \(.*\)$/, "");
+        return `<button class="key" data-key="${i}" style="background:${BTN_COLORS[i]}">${icon(a[2])}${esc(label)}<small>${T("כפתור", "Button")} ${i + 1}${k.action === "help" && b.hold_help ? " · " + T("החזקה", "hold") : ""}</small></button>`; }).join("")}</div>
+      <p class="lead" style="margin:8px 0 0">${T("לוחצים על כפתור כדי לשנות מה הוא עושה.", "Tap a button to change what it does.")}</p>
+      <div class="sw" style="margin-top:8px"><div class="t"><b>${T("\"עזרה\" רק בהחזקה של שנייה וחצי", "\"Help\" needs a 1.5-second hold")}</b><span>${T("כדי שלחיצה רועדת לא תזעיק את המשפחה", "So a shaky tap doesn't call the family")}</span></div>${toggle('id="btnHold"', b.hold_help !== false)}</div>
+      ${helpBox(T("איך מחברים קופסת כפתורים?", "How to connect a button box?"), T("מחברים בבלוטות' בהגדרות הטאבלט, ואז בטאבלט: הגדרות משפחה ← כפתורים ← ללמד את הכפתורים. קופסה פשוטה של 4 מקשים מספיקה.", "Pair it in the tablet's Bluetooth settings, then on the tablet: Family settings → Buttons → Teach the buttons. A simple 4-key box is enough."))}`;
+    $("#btnOn", v).onchange = (e) => { b.enabled = e.target.checked; drawBtns(); dirty("btn"); };
+    $("#btnHold", v).onchange = (e) => { b.hold_help = e.target.checked; drawBtns(); dirty("btn"); };
+    $$("[data-key]", v).forEach((el) => el.onclick = () => editKey(+el.dataset.key));
+  };
+  const editKey = (i) => {
+    const k = { ...b.keys[i] };
+    const draw = (box) => {
+      $("#kf", box).innerHTML = (k.action === "call" ? `<div class="field"><label for="kn">${T("למי להתקשר", "Whom to call")}</label><select id="kn"><option value=""></option>${contacts.map((c) => `<option ${c.name === k.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "") +
+        (k.action === "music" ? `<div class="field"><label for="kt">${T("איזו מוזיקה (ריק = מה שהיא אוהבת)", "What music (empty = what she likes)")}</label><input id="kt" value="${esc(k.text)}"></div>` : "") +
+        (k.action === "ask" ? `<div class="field"><label for="kt">${T("מה לשאול את רינה", "What to ask Rina")}</label><input id="kt" value="${esc(k.text)}" placeholder="${T("למשל: מה יש לי היום?", "e.g. What's on today?")}"></div>` : "");
+    };
+    sheet(`<div style="display:flex;align-items:center;margin-bottom:12px"><span style="width:18px;height:18px;border-radius:5px;background:${BTN_COLORS[i]};margin-inline-end:10px"></span><h2 style="flex:1">${T("כפתור", "Button")} ${i + 1}</h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>
+      <div class="field"><label for="ka">${T("מה הוא עושה", "What it does")}</label><select id="ka">${BTN_ACTIONS().map(([val, lab]) => `<option value="${val}" ${k.action === val ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select></div>
+      <div id="kf"></div><button class="btn coral block" id="ks">${T("אישור", "Done")}</button>`, (box) => {
+      draw(box);
+      $("#ka", box).onchange = (e) => { k.action = e.target.value; draw(box); };
+      $("#ks", box).onclick = () => { k.name = $("#kn", box)?.value || ""; k.text = $("#kt", box)?.value.trim() || ""; b.keys[i] = { action: k.action, name: k.name, text: k.text }; closeSheet(); drawBtns(); dirty("btn"); };
+    });
+  };
+  drawTalk(); drawBtns();
+}
+
+// ======================================================================
+// Code & access, More
+// ======================================================================
+function vAccount(v) {
+  const base = location.origin + location.pathname;
+  const link = base + "#k=" + encodeURIComponent(S.code || "");
+  v.innerHTML = `<div class="ph"><h1>${T("קוד וגישה", "Code & access")}</h1><p>${T("מי שיש לו את הקוד יכול לנהל את הטאבלט הזה.", "Anyone with the code can manage this tablet.")}</p></div>
+    ${asAdmin() ? `<div class="note" style="margin-bottom:16px;background:var(--apricot2)">${icon("i-key", 'style="color:var(--plum)"')}<div>${T("אתה במסוף Nirdi. הקוד של המשפחה שמור מוצפן ולא מוצג כאן. אפשר לקבוע להם קוד חדש למטה.", "You're in the Nirdi console. The family's code is stored scrambled and isn't shown. You can set a new code below.")}</div></div>` : `
+    <div class="card"><h2>${T("קישור אישי", "Personal link")}</h2><p class="lead">${T("נכנס לבד, בלי להקליד קוד. שמרו אותו במועדפים, ואל תשלחו אותו לזרים.", "Signs in by itself, no code to type. Bookmark it, and don't send it to strangers.")}</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="copy">${icon("i-link")}${T("העתקת הקישור", "Copy the link")}</button>
+      <a class="btn quiet" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(T("ההגדרות של רינה: ", "Rina's settings: ") + link)}">${T("שליחה בוואטסאפ", "Send on WhatsApp")}</a></div></div>`}
+    <div class="card"><h2>${T("החלפת קוד", "Change the code")}</h2><p class="lead">${T("כל מי שמשתמש בקוד הישן יצטרך את החדש.", "Everyone using the old code will need the new one.")}</p>
+      <div class="field"><label for="nc">${T("קוד חדש", "New code")}</label><input id="nc" dir="ltr" autocomplete="new-password" autocapitalize="characters" placeholder="${T("לפחות 6 אותיות או ספרות", "At least 6 letters or digits")}"></div>
+      <button class="btn ghost" id="setCode">${T("החלפת הקוד", "Change code")}</button><div class="msg" id="codeMsg"></div></div>
+    ${asAdmin() ? `<a class="btn quiet" href="#tablets">${T("חזרה לכל הטאבלטים", "Back to all tablets")}</a>` : `<button class="btn quiet" id="out">${T("יציאה מהדפדפן הזה", "Sign out of this browser")}</button>`}`;
+  $("#copy", v)?.addEventListener("click", () => navigator.clipboard.writeText(link).then(() => toast(T("הקישור הועתק", "Link copied"))).catch(() => { $("#codeMsg", v).textContent = link; }));
+  $("#out", v)?.addEventListener("click", () => { store.set("rina-code", ""); S.code = ""; S.info = null; location.hash = "#home"; route(); });
+  $("#setCode", v).onclick = async () => {
+    const c = $("#nc", v).value.trim().toUpperCase(), m = $("#codeMsg", v);
+    if (!/^[A-Z0-9\u05D0-\u05EA]{6,32}$/.test(c)) { m.className = "msg err"; m.textContent = T("לפחות 6 אותיות או ספרות, בלי רווחים.", "At least 6 letters or digits, no spaces."); return; }
+    if (!(await confirmSheet(T("להחליף את הקוד?", "Change the code?"), T("כל מי שמשתמש בקוד הישן יצטרך את החדש.", "Everyone using the old code will need the new one."), T("החלפה", "Change"), true))) return;
+    try {
+      await photosApi({ mode: "set_code", code: c });
+      if (!asAdmin()) { S.code = c; store.set("rina-code", c); }
+      $("#nc", v).value = ""; m.className = "msg ok"; m.textContent = asAdmin() ? T("הקוד הוחלף. מסרו אותו למשפחה.", "Code changed. Give it to the family.") : T("הקוד הוחלף. הדפדפן הזה כבר זוכר אותו.", "Code changed. This browser already remembers it.");
+    } catch (e) { m.className = "msg err"; m.textContent = e.message === "taken" ? T("הקוד הזה תפוס. בחרו אחר.", "That code is taken. Choose another.") : T("ההחלפה נכשלה. נסו שוב.", "Changing failed. Try again."); }
+  };
+}
+function vMore(v) {
+  const row = (k, ic, a, s) => `<a class="sw" href="#${k}" style="text-decoration:none;align-items:center">${icon(ic)}<div class="t"><b>${a}</b><span>${s}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>`;
+  v.innerHTML = `<div class="ph"><h1>${T("עוד", "More")}</h1></div><div class="card" style="padding:6px 20px">
+    ${row("schedule", "i-cal", T("תוכן אישי", "Personal content"), T("תוכנית שבועית, שבת, חגים, ימי הולדת", "Weekly program, Shabbat, holidays, birthdays"))}
+    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("רק עונה או יוזמת, כפתורים גדולים", "Responsive or proactive, big buttons"))}
+    ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}</div>
+    <button class="btn quiet block" onclick="setLang('${EN ? "he" : "en"}')">${EN ? "עברית" : "English"}</button>`;
+  $(".sw", v).style.borderTop = "0";
+}
+
+route();
