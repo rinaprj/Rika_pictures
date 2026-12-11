@@ -230,3 +230,17 @@ details.help summary::-webkit-details-marker{display:none}
 .ltr{direction:ltr;unicode-bidi:isolate}
 .tg.small{transform:scale(.85)}
 code.sql{display:block;direction:ltr;text-align:left;background:#2b1a2e;color:#fbe3c8;padding:12px;border-radius:10px;font-size:12px;word-break:break-all;white-space:pre-wrap}
+/* console: adoption charts (one series each, no legend) */
+.abars{display:flex;align-items:flex-end;gap:2px;padding-bottom:20px;position:relative}
+.abars .ab{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;outline:none}
+.abars .ab i{display:block;width:100%;max-width:22px;background:var(--plum);border-radius:4px 4px 0 0}
+.abars .ab:hover i,.abars .ab:focus i{background:var(--coral)}
+.abars .ab small{position:absolute;bottom:-20px;font-size:11px;color:var(--muted);white-space:nowrap}
+.hrow{display:grid;grid-template-columns:minmax(120px,40%) 1fr 48px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.hrow:first-of-type{border-top:0}
+.hrow .hb{height:10px;background:var(--bg);border-radius:6px;overflow:hidden}
+.hrow .hb i{display:block;height:100%;background:var(--plum);border-radius:6px}
+.hrow b{text-align:end}
+.atab{width:100%;border-collapse:collapse;font-size:15px}
+.atab th,.atab td{padding:7px 8px;text-align:start;border-top:1px solid var(--line);white-space:nowrap}
+.atab th{color:var(--muted);font-weight:500;border-top:0}

@@ -123,18 +123,18 @@ const NAV = () => [
   ["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשי קשר וחירום", "Contacts & emergency"), "i-people"],
   ["meds", T("תרופות", "Medications"), "i-pill"], ["schedule", T("תוכן אישי", "Personal content"), "i-cal"],
   ["rina", T("איך רינה מתנהגת", "How Rina behaves"), "i-spark"], ["account", T("קוד וגישה", "Code & access"), "i-key"],
-  ...(asAdmin() ? [["tech", T("טכני (Nirdi)", "Technical (Nirdi)"), "i-key"]] : []),
+  ...(asAdmin() ? [["adoption", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), "i-spark"], ["tech", T("טכני (Nirdi)", "Technical (Nirdi)"), "i-key"]] : []),
 ];
 const TABS = () => [["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשים", "People"), "i-people"],
   ["meds", T("תרופות", "Meds"), "i-pill"], ["more", T("עוד", "More"), "i-more"]];
-const VIEWS = { home: vHome, photos: vPhotos, people: vPeople, meds: vMeds, schedule: vSchedule, rina: vRina, account: vAccount, more: vMore, tech: vTech };
+const VIEWS = { home: vHome, photos: vPhotos, people: vPeople, meds: vMeds, schedule: vSchedule, rina: vRina, account: vAccount, more: vMore, tech: vTech, adoption: vAdoption };
 
 function route() {
   closeSheet();
   const h = (location.hash || "#home").slice(1).split("?")[0];
   if (h === "admin" || h === "tablets") return S.admin ? vTablets() : vAdminLogin();
   if (h === "words") return S.admin ? vWords() : vAdminLogin();
-  if (h === "tech" && !asAdmin()) { location.hash = "#home"; return; }
+  if ((h === "tech" || h === "adoption") && !asAdmin()) { location.hash = "#home"; return; }
   if (S.admin && !S.tablet) { location.hash = "#tablets"; return; }
   if (!S.code && !asAdmin()) return vLogin();
   if (!S.info) return boot(h);
@@ -168,7 +168,7 @@ function shell(active) {
     <nav class="side">${NAV().map(([k, t, i], n) => (n === 5 ? "<hr>" : "") + `<a href="#${k}" class="${k === active ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>
     <main><div id="view"></div><div id="saveHost"></div></main>
   </div>
-  <nav class="tabs">${TABS().map(([k, t, i]) => `<a href="#${k}" class="${(k === active || (k === "more" && ["schedule", "rina", "account", "more", "tech"].includes(active))) ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>`;
+  <nav class="tabs">${TABS().map(([k, t, i]) => `<a href="#${k}" class="${(k === active || (k === "more" && ["schedule", "rina", "account", "more", "tech", "adoption"].includes(active))) ? "on" : ""}">${icon(i)}${esc(t)}</a>`).join("")}</nav>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
 }
 
@@ -305,7 +305,7 @@ async function vTablets() {
       return `<button class="tabletrow" data-id="${esc(t.id)}"><div class="av" style="background:${colors[i % colors.length]}">${esc((t.name || "?").trim()[0] || "?")}</div>
         <div class="nm" style="flex:1;min-width:0"><b style="display:block">${esc(t.name || T("ללא שם", "No name"))}</b>
         <span style="color:var(--muted);font-size:14px">${T("גרסה", "Version")} ${esc(t.app_version ?? "–")} · ${t.update_channel === "test" ? T("ערוץ בדיקה", "test channel") : T("ערוץ יציב", "stable channel")}${t.active ? "" : " · " + T("מושבת", "disabled")}</span>
-        <div class="chips"><span class="chip ${h === "ok" ? "on" : "bad"}">${h === "ok" ? "●" : "○"} ${esc(ago(t.last_seen))}</span>${st.battery != null ? `<span class="chip">${T("סוללה", "Battery")} ${esc(st.battery)}%${st.charging ? " ⚡" : ""}</span>` : ""}${t.update_channel === "test" ? `<span class="chip test">${T("בדיקה", "Test")}</span>` : ""}</div></div>
+        <div class="chips"><span class="chip ${h === "ok" ? "on" : "bad"}">${h === "ok" ? "●" : "○"} ${esc(ago(t.last_seen))}</span>${st.battery != null ? `<span class="chip">${T("סוללה", "Battery")} ${esc(st.battery)}%${st.charging ? " ⚡" : ""}</span>` : ""}${t.update_channel === "test" ? `<span class="chip test">${T("בדיקה", "Test")}</span>` : ""}${t.week ? `<span class="chip" title="${T("7 הימים האחרונים", "Last 7 days")}">${T("השבוע", "7 days")}: ${esc(t.week.conversations)} ${T("שיחות", "talks")} · ${esc(t.week.active_days)}/7 ${T("ימים", "days")}</span>` : ""}</div></div>
         ${icon("i-chev", 'style="color:var(--muted)' + (EN ? ';transform:scaleX(-1)' : '') + '"')}</button>`;
     }).join("") || `<div class="empty">${T("אין טאבלטים.", "No tablets.")}</div>`;
     $$(".tabletrow").forEach((b) => b.onclick = () => { S.tablet = b.dataset.id; store.set("nirdi-tablet", S.tablet); S.info = null; location.hash = "#home"; });
@@ -812,6 +812,7 @@ function vMore(v) {
     ${row("schedule", "i-cal", T("תוכן אישי", "Personal content"), T("תוכנית שבועית, שבת, חגים, ימי הולדת", "Weekly program, Shabbat, holidays, birthdays"))}
     ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים", "Language, owner, Hey Rina, proactive, buttons"))}
     ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}
+    ${asAdmin() ? row("adoption", "i-spark", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), T("כמה ואיך משתמשים ברינה, יום אחרי יום", "How much and how Rina is used, day by day")) : ""}
     ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}</div>
     <button class="btn quiet block" onclick="setLang('${EN ? "he" : "en"}')">${EN ? "עברית" : "English"}</button>`;
   $(".sw", v).style.borderTop = "0";
@@ -852,6 +853,73 @@ async function vTech(v) {
     $("#ru", v).onclick = () => save({ reset_usage: true }, T("המונים אופסו.", "Counters reset."));
   };
   draw();
+}
+
+// ======================================================================
+// Nirdi console: adoption of one tablet (staff only; counts only, never words)
+// ======================================================================
+async function vAdoption(v, days) {
+  days = days || Number(store.get("nirdi-adopt-days")) || 28;
+  v.innerHTML = `<div class="ph"><h1>${T("שימוש והטמעה", "Adoption")}</h1><p>${T("כמה ואיך משתמשים ברינה. רק ספירות, אף פעם לא מה שנאמר. לצוות Nirdi בלבד.", "How much and how Rina is used. Counts only, never what was said. Nirdi staff only.")}</p></div>
+    <div class="chips" style="margin-bottom:14px">${[14, 28, 90].map((d) => `<button class="chip ${d === days ? "on" : ""}" data-days="${d}" style="border:0;cursor:pointer">${d} ${T("ימים", "days")}</button>`).join("")}</div>
+    <div id="ad"><div class="card"><div class="empty"><span class="spin"></span></div></div></div>`;
+  $$("[data-days]", v).forEach((b) => b.onclick = () => { store.set("nirdi-adopt-days", b.dataset.days); vAdoption(v, Number(b.dataset.days)); });
+  let r;
+  try { r = await consoleApi({ mode: "adoption", tablet: S.tablet, days }); }
+  catch { $("#ad", v).innerHTML = `<div class="card"><div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div></div>`; return; }
+  const t = r.totals, n = (x) => Number(x || 0).toLocaleString(), loc = EN ? "en-GB" : "he-IL";
+  const dShort = (d) => new Date(d + "T12:00:00Z").toLocaleDateString(loc, { day: "numeric", month: "numeric" });
+  const dLong = (d) => new Date(d + "T12:00:00Z").toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "numeric" });
+  const wk = r.weeks || [], cur = wk[wk.length - 1], prev = wk[wk.length - 2];
+  const delta = cur && prev ? cur.conversations - prev.conversations : null;
+  const ownerShare = t.owner_replies + t.other_replies ? Math.round((100 * t.owner_replies) / (t.owner_replies + t.other_replies)) : null;
+  const stat = (big, label, sub) => `<div class="card" style="margin:0;padding:16px"><div class="serif" style="font-size:30px;line-height:1.1">${big}</div><div style="font-weight:500">${label}</div>${sub ? `<div style="color:var(--muted);font-size:14px">${sub}</div>` : ""}</div>`;
+  // One-series bar chart (no legend), hover/tap shows the day.
+  const bars = (items, val, tip, label, h = 120) => {
+    const max = Math.max(1, ...items.map(val));
+    return `<div class="abars" style="height:${h}px">${items.map((x, i) => `<div class="ab" tabindex="0" title="${esc(tip(x))}"><i style="height:${val(x) ? Math.max(4, Math.round((val(x) / max) * (h - 22))) : 2}px;${val(x) ? "" : "background:var(--line)"}"></i><small>${label(x, i)}</small></div>`).join("")}</div>`;
+  };
+  const list = (obj, names, total) => {
+    const rows = Object.entries(obj).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+    if (!rows.length) return `<div class="empty" style="padding:10px 0">${T("עדיין אין נתונים.", "No data yet.")}</div>`;
+    const max = Math.max(...rows.map((x) => x[1]));
+    return rows.map(([k, c]) => `<div class="hrow"><span>${esc(names[k] || k)}</span><span class="hb"><i style="width:${Math.max(3, Math.round((c / max) * 100))}%"></i></span><b>${n(c)}</b></div>`).join("");
+  };
+  const SRC = { wake: T("״היי רינה״", "\"Hey Rina\""), tap: T("נגיעה במסך", "Tap on screen"), button: T("כפתור", "Button"), rina: T("רינה פתחה (יוזמת / שיעור)", "Rina started it (proactive / lesson)"),
+    meds: T("תזכורת תרופות", "Meds reminder"), event: T("מוזיקה מתוזמנת", "Scheduled music"), wake_or_tap: T("היי רינה או נגיעה (גרסה ישנה)", "Hey Rina or tap (older build)") };
+  const FEAT = { search: T("חיפוש באינטרנט", "Web search"), music: T("מוזיקה (בקשה)", "Music (asked)"), wa: T("שליחת וואטסאפ", "WhatsApp sent"), call: T("שיחת וואטסאפ", "WhatsApp call"),
+    help: T("קריאה לעזרה (רינה)", "Help call (by Rina)"), cal: T("יומן", "Calendar"), shop: T("רשימת קניות", "Shopping list"), new_person: T("אדם חדש הציג את עצמו", "New person introduced"),
+    t_music: T("מוזיקה התנגנה", "Music played"), t_wa_new: T("הודעת וואטסאפ נכנסה", "WhatsApp message came in"), t_wa_call: T("שיחה יצאה מהטאבלט", "Call made from tablet"),
+    t_shopping: T("שינוי ברשימת הקניות", "Shopping list changed"), t_button: T("לחיצה על כפתור", "Button pressed"), t_emergency: T("חירום הופעל", "Emergency started"),
+    t_help_phrase: T("״רינה, עזרה״", "\"Rina, help\""), t_interrupt: T("עצרה את רינה באמצע", "Stopped Rina mid-answer"), t_power_up: T("הטאבלט הודלק", "Tablet powered up"),
+    t_nudge_no_answer: T("הצעה של רינה בלי תשובה", "Rina's offer, no answer") };
+  const f = r.friction || {};
+  const FR = { heard_nothing: T("רינה לא שמעה כלום", "Rina heard nothing"), hearing_error: T("תקלת שמיעה", "Hearing error"), answer_failed: T("תשובה נכשלה", "Answer failed"),
+    false_wake: T("התעוררה בטעות (נבדק ונדחה)", "False wake (checked, ignored)"), short_talks: T("שיחה של משפט אחד", "One-line talk") };
+  const people = Object.fromEntries(Object.entries(r.people || {}).map(([k, c]) => [k, c]));
+  const pNames = Object.fromEntries(Object.keys(people).map((k) => [k, k === r.owner ? `${k} (${T("בעלת הטאבלט", "owner")})` : k]));
+  $("#ad", v).innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px">
+      ${stat(n(cur?.conversations ?? 0), T("שיחות ב-7 הימים האחרונים", "Talks in the last 7 days"), delta == null ? "" : (delta > 0 ? "▲ " : delta < 0 ? "▼ " : "") + T(`${delta > 0 ? "+" : ""}${delta} מול השבוע שלפני`, `${delta > 0 ? "+" : ""}${delta} vs the week before`))}
+      ${stat(`${t.active_days}/${days}`, T("ימים עם שיחה", "Days with a talk"), T(`ברצף עכשיו: ${t.streak} ימים`, `Current streak: ${t.streak} days`))}
+      ${stat(n(t.replies_per_talk), T("תשובות בשיחה (ממוצע)", "Answers per talk (avg)"), T(`${n(t.minutes)} דקות שיחה ב-${days} ימים`, `${n(t.minutes)} talk minutes in ${days} days`))}
+      ${stat(ownerShare == null ? "–" : ownerShare + "%", T(`מהתשובות ל${r.owner || "בעלת הטאבלט"}`, `of answers went to ${r.owner || "the owner"}`), T("השאר: משפחה ואורחים", "The rest: family and visitors"))}
+    </div>
+    <div class="card"><h2>${T("שיחות ביום", "Talks per day")}</h2><p class="lead">${T(`${days} הימים האחרונים. מעבר עם העכבר (או נגיעה) על עמודה מראה את הפרטים.`, `The last ${days} days. Hover (or tap) a bar for details.`)}</p>
+      ${bars(r.days, (x) => x.conversations, (x) => `${dLong(x.day)}: ${x.conversations} ${T("שיחות", "talks")}, ${x.replies} ${T("תשובות", "answers")}, ${x.minutes} ${T("דק׳", "min")}${x.owner_replies || x.other_replies ? ` (${r.owner || T("בעלים", "owner")} ${x.owner_replies}, ${T("אחרים", "others")} ${x.other_replies})` : ""}`,
+        (x, i) => (i % Math.ceil(r.days.length / 7) === 0 || i === r.days.length - 1) ? dShort(x.day) : "")}</div>
+    <div class="card"><h2>${T("מגמה שבועית", "Week by week")}</h2><p class="lead">${T("כל שורה = 7 ימים, מהשימוש הראשון ועד היום.", "Each row = 7 days, from first use to today.")}</p>
+      <div style="overflow-x:auto"><table class="atab"><thead><tr><th>${T("שבוע", "Week")}</th><th>${T("שיחות", "Talks")}</th><th>${T("ימים פעילים", "Active days")}</th><th>${T("תשובות", "Answers")}</th><th>${T("דקות", "Minutes")}</th></tr></thead>
+      <tbody>${wk.slice().reverse().map((w) => `<tr><td>${dShort(w.start)}–${dShort(w.end)}</td><td><b>${n(w.conversations)}</b></td><td>${w.active_days}/7</td><td>${n(w.replies)}</td><td>${n(w.minutes)}</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="card"><h2>${T("באילו שעות מדברים", "What time of day")}</h2><p class="lead">${T(`תשובות לפי שעה, ${days} הימים האחרונים.`, `Answers by hour, last ${days} days.`)}</p>
+      ${bars(r.hours.map((c, h) => ({ h, c })), (x) => x.c, (x) => `${String(x.h).padStart(2, "0")}:00 · ${x.c} ${T("תשובות", "answers")}`, (x) => x.h % 3 === 0 ? String(x.h) : "", 90)}</div>
+    <div class="card"><h2>${T("מי מדבר עם רינה", "Who talks with Rina")}</h2>${list(people, pNames)}</div>
+    <div class="card"><h2>${T("איך מתחילה שיחה", "How a talk starts")}</h2>${list(r.sources || {}, SRC)}
+      ${f.rina_offers ? `<p class="lead" style="margin:10px 0 0">${T(`רינה הציעה ${f.rina_offers} פעמים, נענתה ${f.offers_answered}.`, `Rina offered ${f.rina_offers} times, answered ${f.offers_answered}.`)}</p>` : ""}</div>
+    <div class="card"><h2>${T("במה משתמשים", "What is used")}</h2>${list(r.features || {}, FEAT)}</div>
+    <div class="card"><h2>${T("איפה זה נתקע", "Where it gets stuck")}</h2><p class="lead">${T("ירידה כאן לאורך זמן = רינה ובעלת הטאבלט מבינות זו את זו יותר טוב.", "Going down over time = Rina and the owner understand each other better.")}</p>${list(Object.fromEntries(Object.keys(FR).map((k) => [k, f[k] || 0])), FR)}</div>
+    <p class="lead" style="color:var(--muted);font-size:14px">${T(`שימוש ראשון: ${r.first_use ? dLong(r.first_use) : "–"}. עד ${dShort(r.notes.starts_known_from)} לא נרשם איך התחילה שיחה ומי דיבר; מספר התשובות לפני כן הוא הערכה ממונה השימוש. ״היי רינה״ מול נגיעה נרשמים מגרסת הטאבלט הבאה.`,
+      `First use: ${r.first_use ? dLong(r.first_use) : "–"}. Until ${dShort(r.notes.starts_known_from)}, how a talk started and who spoke weren't recorded; answers before then are estimated from the usage counter. "Hey Rina" vs tap is recorded from the next tablet build.`)}</p>`;
 }
 
 // ======================================================================
