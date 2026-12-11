@@ -127,7 +127,7 @@ const NAV = () => [
   ["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשי קשר וחירום", "Contacts & emergency"), "i-people"],
   ["meds", T("תרופות", "Medications"), "i-pill"], ["schedule", T("תוכן אישי", "Personal content"), "i-cal"],
   ["rina", T("איך רינה מתנהגת", "How Rina behaves"), "i-spark"], ["account", T("קוד וגישה", "Code & access"), "i-key"],
-  ...(asAdmin() ? [["adoption", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), "i-spark"], ["tech", T("טכני (Nirdi)", "Technical (Nirdi)"), "i-key"]] : []),
+  ...(asAdmin() ? [["adoption", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), "i-spark"], ["tech", T("טכני (Nirdi)", "Technical (Nirdi)"), "i-key"], ["words", T("הגייה, לכל הטאבלטים (Nirdi)", "Pronunciation, all tablets (Nirdi)"), "i-spark"]] : []),
 ];
 const TABS = () => [["home", T("בית", "Home"), "i-home"], ["photos", T("תמונות", "Photos"), "i-photo"], ["people", T("אנשים", "People"), "i-people"],
   ["meds", T("תרופות", "Meds"), "i-pill"], ["more", T("עוד", "More"), "i-more"]];
@@ -364,7 +364,12 @@ async function vTablets() {
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
     <a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><a class="pill" href="#staff" style="text-decoration:none">${T("צוות", "Staff")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
     <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("כל הטאבלטים", "All tablets")}</h1><p>${T("לוחצים על טאבלט כדי לפתוח את ההגדרות שלו, בדיוק כמו שהמשפחה רואה.", "Tap a tablet to open its settings, exactly as its family sees them.")}</p></div>
-    <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div></div>`;
+    <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div>
+    <div class="sec">${T("לכל הטאבלטים", "For all tablets")}</div>
+    <div class="card" style="padding:6px 20px">
+      <a class="sw" href="#words" style="text-decoration:none;align-items:center;border-top:0">${icon("i-spark")}<div class="t"><b>${T("הגייה של שמות ומילים", "How names and words are pronounced")}</b><span>${T("רשימה אחת לכל הטאבלטים, רק לצוות. הוספה, תיקון, מחיקה והיסטוריה.", "One list for every tablet, staff only. Add, fix, delete, history.")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
+      <a class="sw" href="#staff" style="text-decoration:none;align-items:center">${icon("i-people")}<div class="t"><b>${T("צוות Nirdi", "Nirdi staff")}</b><span>${T("מי יכול להיכנס למסוף", "Who can sign in to the console")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
+    </div></div>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
   $("#out").onclick = () => signOutAdmin();
   try {
@@ -885,7 +890,8 @@ function vMore(v) {
     ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים", "Language, owner, Hey Rina, proactive, buttons"))}
     ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}
     ${asAdmin() ? row("adoption", "i-spark", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), T("כמה ואיך משתמשים ברינה, יום אחרי יום", "How much and how Rina is used, day by day")) : ""}
-    ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}</div>
+    ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}
+    ${asAdmin() ? row("words", "i-spark", T("הגייה, לכל הטאבלטים (Nirdi)", "Pronunciation, all tablets (Nirdi)"), T("רשימה אחת לכל הטאבלטים", "One list for every tablet")) : ""}</div>
     <button class="btn quiet block" onclick="setLang('${EN ? "he" : "en"}')">${EN ? "עברית" : "English"}</button>
     <div style="text-align:center;margin-top:18px">${CONSOLE_LINK()}</div>`;
   $(".sw", v).style.borderTop = "0";
