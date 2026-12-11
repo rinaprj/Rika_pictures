@@ -244,3 +244,6 @@ code.sql{display:block;direction:ltr;text-align:left;background:#2b1a2e;color:#f
 .atab{width:100%;border-collapse:collapse;font-size:15px}
 .atab th,.atab td{padding:7px 8px;text-align:start;border-top:1px solid var(--line);white-space:nowrap}
 .atab th{color:var(--muted);font-weight:500;border-top:0}
+a.staff{display:block;padding:10px 14px;margin-top:18px;font-size:13px;color:var(--muted);text-decoration:none}
+a.staff:hover{text-decoration:underline;background:none}
+.side a.staff{display:block;margin-top:18px;font-weight:400;font-size:13px;color:var(--muted)}
