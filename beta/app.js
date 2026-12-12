@@ -36,6 +36,20 @@ const S = {
   data: {},            // cached loads per area
   dirty: null,         // { label, save: async () => void }
 };
+// Short addresses: family.nirdi.co (families) and console.nirdi.co (Nirdi staff) serve these same files.
+// On the old github.io address we forward people there, but only once the new address answers /ping,
+// so nothing breaks before Cloudflare is set up. A saved family code travels in the link (#k=…), so
+// families stay signed in; staff sign in once more on the console.
+const CONSOLE_HOST = location.hostname.startsWith("console.");
+if (location.hostname === "rinaprj.github.io") {
+  const h0 = (location.hash || "").slice(1).split("?")[0];
+  const staff = !!S.admin || ["admin", "tablets", "words", "staff", "requests"].includes(h0);
+  const host = staff ? "https://console.nirdi.co" : "https://family.nirdi.co";
+  const hash = staff ? "" : /k=/.test(location.hash) ? location.hash : S.code ? "#k=" + encodeURIComponent(S.code) : location.hash;
+  fetch(host + "/ping", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).then((t) => {
+    if (t.trim() === "nirdi-settings-ok" && !S.dirty) location.replace(host + "/" + location.search + hash);
+  }).catch(() => {});
+}
 // Personal link …#k=CODE signs in by itself; the code then stays in this browser.
 { const m = location.hash.match(/k=([^&]+)/); if (m) { S.code = decodeURIComponent(m[1]).trim().toUpperCase(); store.set("rina-code", S.code); S.admin = ""; history.replaceState(null, "", location.pathname + location.search + "#home"); } }
 const asAdmin = () => !!(S.admin && S.tablet);
@@ -135,7 +149,7 @@ const VIEWS = { home: vHome, photos: vPhotos, people: vPeople, meds: vMeds, sche
 
 function route() {
   closeSheet();
-  const h = (location.hash || "#home").slice(1).split("?")[0];
+  const h = (location.hash || (CONSOLE_HOST ? "#admin" : "#home")).slice(1).split("?")[0];
   if (h === "admin" || h === "tablets") return S.admin ? vTablets() : vAdminLogin();
   if (h === "words") return S.admin ? vWords() : vAdminLogin();
   if (h === "staff") return S.admin ? vStaff() : vAdminLogin();
