@@ -950,6 +950,12 @@ function vMore(v) {
 // ======================================================================
 // Nirdi console: technical settings of one tablet (staff only)
 // ======================================================================
+/** ISO time -> value for <input type="datetime-local"> in the browser's own time. */
+function localInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 async function vTech(v) {
   v.innerHTML = `<div class="ph"><h1>${T("טכני", "Technical")}</h1><p>${T("לצוות Nirdi בלבד. המשפחה לא רואה את העמוד הזה.", "Nirdi staff only. The family doesn't see this page.")}</p></div>
     <div class="card" id="tk"><div class="empty"><span class="spin"></span></div></div>`;
@@ -968,6 +974,9 @@ async function vTech(v) {
       <div class="sec">${T("פעולות חד-פעמיות", "One-time actions")}</div>
       <p class="lead" style="margin:0 0 8px">${T("קולות שנלמדו", "Learned voices")}: ${esc((st.learned_voices || []).join(", ") || "—")} · ${T("מדברת עכשיו עם", "Talking with now")}: ${esc(st.user_name || "—")}</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" id="fv">${T("לשכוח את הקולות שנלמדו", "Forget learned voices")}</button><button class="btn ghost" id="nu">${T("משתמש/ת חדש/ה (רינה תציג את עצמה)", "New user (Rina introduces herself)")}</button></div>
+      <div class="sec">${T("מסירה ללקוח", "Handover to the user")}</div>
+      <div class="field"><label for="ho">${T("מתי הטאבלט נמסר. ״שימוש והטמעה״ סופר רק מהרגע הזה (התקנה ובדיקות לפני כן לא נספרות).", "When the tablet was handed over. Adoption counts only from then (setup and tests before it don't count).")}</label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap"><input id="ho" type="datetime-local" dir="ltr" value="${esc(localInput(t.handover_at))}" style="max-width:240px"><button class="btn" id="hoSave">${T("שמירה", "Save")}</button>${t.handover_at ? `<button class="btn quiet" id="hoClear">${T("ניקוי", "Clear")}</button>` : ""}</div></div>
       <div class="sec">${T("שימוש ועלות", "Usage and cost")}</div>
       <p style="margin:0">${T("מאז", "Since")} ${esc(new Date(u.from).toLocaleDateString(EN ? "en-GB" : "he-IL"))}: <b>${n(u.replies)}</b> ${T("תשובות", "replies")} · ${T("טוקנים", "tokens")} ${n(u.input)} ${T("נכנסים", "in")}, ${n(u.output)} ${T("יוצאים", "out")}, ${n(u.cache_read)} ${T("מהמטמון", "cached")} · <b>$${esc(u.usd)}</b> ${T("משוער", "estimated")}</p>
       <button class="btn quiet" id="ru" style="margin-top:10px">${T("איפוס מונים", "Reset counters")}</button>
@@ -980,6 +989,8 @@ async function vTech(v) {
     $("#fv", v).onclick = () => save({ forget_voices: true }, T("הטאבלט ישכח את הקולות בבדיקה הבאה.", "The tablet will forget the voices at its next check-in."), [T("לשכוח את הקולות?", "Forget the voices?"), T("רינה תצטרך ללמוד אותם שוב. (הקולות של דודי ואורנה המובנים נשארים.)", "Rina will have to learn them again. (Built-in voices stay.)"), T("לשכוח", "Forget")]);
     $("#nu", v).onclick = () => save({ new_user: true }, T("בשיחה הבאה רינה תציג את עצמה.", "Next conversation Rina will introduce herself."), [T("משתמש/ת חדש/ה?", "New user?"), T("בשיחה הבאה רינה תציג את עצמה ותשאל שם ולשון פנייה.", "In the next conversation Rina introduces herself and asks their name."), T("כן", "Yes")]);
     $("#ru", v).onclick = () => save({ reset_usage: true }, T("המונים אופסו.", "Counters reset."));
+    $("#hoSave", v).onclick = () => { const x = $("#ho", v).value; if (!x) return toast(T("בחרו תאריך ושעה", "Pick a date and time"), true); save({ handover_at: new Date(x).toISOString() }, T("נשמר. ״שימוש והטמעה״ סופר מעכשיו מהמסירה.", "Saved. Adoption now counts from the handover.")); };
+    if ($("#hoClear", v)) $("#hoClear", v).onclick = () => save({ handover_at: "" }, T("נוקה. ״שימוש והטמעה״ סופר שוב הכול.", "Cleared. Adoption counts everything again."));
   };
   draw();
 }
@@ -1030,7 +1041,7 @@ async function vAdoption(v, days) {
   $("#ad", v).innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px">
       ${stat(n(cur?.conversations ?? 0), T("שיחות ב-7 הימים האחרונים", "Talks in the last 7 days"), delta == null ? "" : (delta > 0 ? "▲ " : delta < 0 ? "▼ " : "") + T(`${delta > 0 ? "+" : ""}${delta} מול השבוע שלפני`, `${delta > 0 ? "+" : ""}${delta} vs the week before`))}
-      ${stat(`${t.active_days}/${days}`, T("ימים עם שיחה", "Days with a talk"), T(`ברצף עכשיו: ${t.streak} ימים`, `Current streak: ${t.streak} days`))}
+      ${stat(`${t.active_days}/${t.days || days}`, T("ימים עם שיחה", "Days with a talk"), T(`ברצף עכשיו: ${t.streak} ימים`, `Current streak: ${t.streak} days`))}
       ${stat(n(t.replies_per_talk), T("תשובות בשיחה (ממוצע)", "Answers per talk (avg)"), T(`${n(t.minutes)} דקות שיחה ב-${days} ימים`, `${n(t.minutes)} talk minutes in ${days} days`))}
       ${stat(ownerShare == null ? "–" : ownerShare + "%", T(`מהתשובות ל${r.owner || "בעלת הטאבלט"}`, `of answers went to ${r.owner || "the owner"}`), T("השאר: משפחה ואורחים", "The rest: family and visitors"))}
     </div>
@@ -1047,6 +1058,7 @@ async function vAdoption(v, days) {
       ${f.rina_offers ? `<p class="lead" style="margin:10px 0 0">${T(`רינה הציעה ${f.rina_offers} פעמים, נענתה ${f.offers_answered}.`, `Rina offered ${f.rina_offers} times, answered ${f.offers_answered}.`)}</p>` : ""}</div>
     <div class="card"><h2>${T("במה משתמשים", "What is used")}</h2>${list(r.features || {}, FEAT)}</div>
     <div class="card"><h2>${T("איפה זה נתקע", "Where it gets stuck")}</h2><p class="lead">${T("ירידה כאן לאורך זמן = רינה ובעלת הטאבלט מבינות זו את זו יותר טוב.", "Going down over time = Rina and the owner understand each other better.")}</p>${list(Object.fromEntries(Object.keys(FR).map((k) => [k, f[k] || 0])), FR)}</div>
+    ${r.handover_at ? `<p class="lead" style="font-size:14px">${T(`נספר רק מהמסירה ללקוח: ${new Date(r.handover_at).toLocaleString(loc, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}. משנים בעמוד ״טכני״.`, `Counted only from the handover: ${new Date(r.handover_at).toLocaleString(loc, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}. Change it on the Technical page.`)}</p>` : ""}
     <p class="lead" style="color:var(--muted);font-size:14px">${T(`שימוש ראשון: ${r.first_use ? dLong(r.first_use) : "–"}. עד ${dShort(r.notes.starts_known_from)} לא נרשם איך התחילה שיחה ומי דיבר; מספר התשובות לפני כן הוא הערכה ממונה השימוש. ״היי רינה״ מול נגיעה נרשמים מגרסת הטאבלט הבאה.`,
       `First use: ${r.first_use ? dLong(r.first_use) : "–"}. Until ${dShort(r.notes.starts_known_from)}, how a talk started and who spoke weren't recorded; answers before then are estimated from the usage counter. "Hey Rina" vs tap is recorded from the next tablet build.`)}</p>`;
 }
