@@ -818,7 +818,7 @@ async function vRina(v) {
   let talk, btn, basicsRaw, contacts = [];
   try { [talk, btn, basicsRaw] = await Promise.all([loadTalk(), loadButtons(), loadBasics()]); contacts = await loadContacts().catch(() => []); }
   catch { $("#talk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; $("#btns", v).innerHTML = ""; $("#basics", v).innerHTML = ""; return; }
-  const bs = { language: "he", owner_name: "", owner_gender: "", wake_word: true, voice_id: true, shopping_to: "", ...(basicsRaw || {}) };
+  const bs = { language: "he", bilingual: false, owner_name: "", owner_gender: "", wake_word: true, voice_id: true, shopping_to: "", ...(basicsRaw || {}) };
   const t = { ...TALK_DEFAULTS, ...(talk || {}), topics: { ...TALK_DEFAULTS.topics, ...((talk && talk.topics) || {}) } };
   if (!t.notify) t.notify = (contacts.find((c) => c.emergency) || contacts[0] || {}).name || "";
   const b = { ...BTN_DEFAULT, ...(btn || {}) }; b.keys = [0, 1, 2, 3].map((i) => ({ ...BTN_DEFAULT.keys[i], ...((btn?.keys || [])[i] || {}) }));
@@ -895,12 +895,13 @@ async function vRina(v) {
         <div class="field"><label for="bShop">${T("רשימת הקניות נשלחת אל", "Shopping list goes to")}</label><input id="bShop" list="bShopL" value="${esc(bs.shopping_to)}" placeholder="${T("למשל: אייל או אורנה", "e.g. Noah or Ruth")}"><datalist id="bShopL">${contacts.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist></div></div>
       <div class="row2"><div class="field"><label for="bOwner">${T("של מי הטאבלט", "Whose tablet is this")}</label><input id="bOwner" value="${esc(bs.owner_name)}"></div>
         <div class="field"><label for="bG">${T("איך לפנות אליו/אליה", "How to address them")}</label><select id="bG"><option value="" ${!bs.owner_gender ? "selected" : ""}>${T("רינה תשאל", "Rina will ask")}</option><option value="f" ${bs.owner_gender === "f" ? "selected" : ""}>${T("לשון נקבה", "Female forms")}</option><option value="m" ${bs.owner_gender === "m" ? "selected" : ""}>${T("לשון זכר", "Male forms")}</option></select></div></div>
+      <div class="sw"><div class="t"><b>${T("גם עברית וגם אנגלית", "Both English and Hebrew")}</b><span>${T("מי שמדבר אנגלית מקבל תשובה באנגלית, ומי שמדבר עברית בעברית. המסך נשאר בשפה שנבחרה למעלה.", "Whoever speaks Hebrew gets an answer in Hebrew, and English in English. The screen stays in the language chosen above.")}</span></div>${toggle('id="bBi"', bs.bilingual === true)}</div>
       <div class="sw"><div class="t"><b>${T("\"היי רינה\"", "\"Hey Rina\"")}</b><span>${T("מתחילה שיחה כשאומרים \"היי רינה\", בלי ללחוץ", "Starts a conversation when someone says \"Hey Rina\", no tapping")}</span></div>${toggle('id="bWake"', bs.wake_word !== false)}</div>
       <div class="sw"><div class="t"><b>${T("זיהוי לפי הקול", "Recognize voices")}</b><span>${T("יודעת מי אמר \"היי רינה\" ופונה בשם. הקולות נשמרים בטאבלט בלבד.", "Knows who said \"Hey Rina\" and uses their name. Voices stay on the tablet only.")}</span></div>${toggle('id="bVoice"', bs.voice_id !== false)}</div>
       ${people.length ? `<p class="lead" style="margin:10px 0 0">${T("אורחים שרינה פגשה", "Visitors Rina has met")}: ${people.map((p) => esc(p.name) + (p.relation ? ` (${esc(p.relation)})` : "")).join(", ")}</p>` : ""}`;
     const bind = (id, key, val) => { const el = $("#" + id, v); el.onchange = () => { bs[key] = val ? val(el) : el.value; dirty("basics"); }; };
     bind("bLang", "language"); bind("bShop", "shopping_to"); bind("bOwner", "owner_name"); bind("bG", "owner_gender");
-    bind("bWake", "wake_word", (el) => el.checked); bind("bVoice", "voice_id", (el) => el.checked);
+    bind("bWake", "wake_word", (el) => el.checked); bind("bBi", "bilingual", (el) => el.checked); bind("bVoice", "voice_id", (el) => el.checked);
   };
   drawBasics(); drawTalk(); drawBtns();
 }
