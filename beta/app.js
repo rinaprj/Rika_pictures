@@ -213,6 +213,7 @@ const loadPhotos = () => load("photos", async () => (await photosApi({ mode: "re
 const loadContacts = () => load("contacts", async () => (await eventsApi({ mode: "contacts_get" })).contacts || []);
 const loadTalk = () => load("talk", async () => (await eventsApi({ mode: "talk_get" })).proactive || null);
 const loadButtons = () => load("buttons", async () => (await eventsApi({ mode: "buttons_get" })).buttons || null);
+const loadAlerts = () => load("alerts", async () => await eventsApi({ mode: "alerts_get" }));
 const loadBasics = () => load("basics", async () => (await eventsApi({ mode: "basics_get" })).basics || null);
 const loadMeds = () => load("meds", async () => await medsApi({ mode: "get" }));
 const loadEvents = () => load("events", async () => await eventsApi({ mode: "get" }));
@@ -814,7 +815,8 @@ const BTN_DEFAULT = { enabled: false, hold_help: true, keys: [{ action: "talk" }
 async function vRina(v) {
   v.innerHTML = `<div class="ph"><h1>${T("איך רינה מתנהגת", "How Rina behaves")}</h1><p>${T("ההגדרות מגיעות לטאבלט תוך כמה דקות.", "Settings reach the tablet within a few minutes.")}</p></div>
     <div class="card" id="basics"><div class="empty"><span class="spin"></span></div></div>
-    <div class="card" id="talk"><div class="empty"><span class="spin"></span></div></div><div class="card" id="btns"><div class="empty"><span class="spin"></span></div></div>`;
+    <div class="card" id="talk"><div class="empty"><span class="spin"></span></div></div><div class="card" id="btns"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card" id="alerts"><div class="empty"><span class="spin"></span></div></div>`;
   let talk, btn, basicsRaw, contacts = [];
   try { [talk, btn, basicsRaw] = await Promise.all([loadTalk(), loadButtons(), loadBasics()]); contacts = await loadContacts().catch(() => []); }
   catch { $("#talk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; $("#btns", v).innerHTML = ""; $("#basics", v).innerHTML = ""; return; }
@@ -822,7 +824,9 @@ async function vRina(v) {
   const t = { ...TALK_DEFAULTS, ...(talk || {}), topics: { ...TALK_DEFAULTS.topics, ...((talk && talk.topics) || {}) } };
   if (!t.notify) t.notify = (contacts.find((c) => c.emergency) || contacts[0] || {}).name || "";
   const b = { ...BTN_DEFAULT, ...(btn || {}) }; b.keys = [0, 1, 2, 3].map((i) => ({ ...BTN_DEFAULT.keys[i], ...((btn?.keys || [])[i] || {}) }));
-  const changed = { talk: false, btn: false, basics: false };
+  let alertsRaw = null; try { alertsRaw = await loadAlerts(); } catch {}
+  const ra = { on: false, areas: [], tell_family: true, ...((alertsRaw && alertsRaw.red_alert) || {}) };
+  const changed = { talk: false, btn: false, basics: false, alerts: false };
   const dirty = (which) => { changed[which] = true; setDirty(null, async () => {
     if (changed.btn) { const miss = b.keys.findIndex((k) => k.action === "call" && !k.name); if (miss >= 0) { const e = new Error("check"); e.detail = T(`בכפתור ${miss + 1} חסר למי להתקשר.`, `Button ${miss + 1}: whom to call is missing.`); throw e; } }
     if (changed.basics) {
@@ -831,7 +835,36 @@ async function vRina(v) {
     }
     if (changed.talk) { const r = await eventsApi({ mode: "talk_save", proactive: t, by: S.name }); S.data.talk = r.proactive || t; changed.talk = false; }
     if (changed.btn) { const r = await eventsApi({ mode: "buttons_save", buttons: b, by: S.name }); S.data.buttons = r.buttons || b; changed.btn = false; }
+    if (changed.alerts) {
+      if (ra.on && !ra.areas.length) { const e = new Error("check"); e.detail = T("חסר יישוב להתרעות.", "The alert area is missing."); throw e; }
+      const r = await eventsApi({ mode: "alerts_save", red_alert: ra, by: S.name || S.adminEmail }); S.data.alerts = r; Object.assign(ra, r.red_alert || {}); changed.alerts = false; drawAlerts();
+    }
   }); };
+  const drawAlerts = () => {
+    const box = $("#alerts", v); if (!box) return;
+    if (!alertsRaw) { box.innerHTML = `<h2>${T("התרעות פיקוד העורף", "Home Front Command alerts")}</h2><div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+    const fd = (S.data.alerts && S.data.alerts.feed) || alertsRaw.feed || null;
+    const feedLine = !ra.on ? "" : !fd || fd.feed === "off" ? T("הטאבלט יתחיל לבדוק תוך כמה דקות.", "The tablet starts checking within a few minutes.")
+      : fd.feed === "ok" ? T("✓ הטאבלט מחובר לפיקוד העורף.", "✓ The tablet is connected to the Home Front Command.")
+      : fd.feed === "blocked" ? T("⚠ פיקוד העורף חוסם את הטאבלט (עובד רק מחיבור אינטרנט בישראל).", "⚠ The Home Front Command blocks the tablet (works only from an internet connection in Israel).")
+      : T("⚠ הטאבלט לא מצליח להתחבר לפיקוד העורף כרגע.", "⚠ The tablet can't reach the Home Front Command right now.");
+    box.innerHTML = `<div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1"><h2>${T("התרעות פיקוד העורף", "Home Front Command alerts")}</h2>
+      <p class="lead" style="margin:2px 0 0">${T("כשיש אזעקה ביישוב, רינה אומרת ברוגע מה לעשות (\"לכי עכשיו לממ\"ד\"), גם בלילה ובקול רם, ומודיעה למשפחה בוואטסאפ. גם \"בדקות הקרובות צפויות התרעות\" ו\"אפשר לצאת מהממ\"ד\".", "When there's an alert in the town, Rina calmly says what to do (\"go to the safe room now\"), also at night and loudly, and tells the family on WhatsApp. Also \"alerts expected in the next few minutes\" and \"you can leave the safe room\".")}</p></div>${toggle('id="raOn" aria-label="' + T("התרעות", "Alerts") + '"', ra.on)}</div>
+      <div style="${ra.on ? "" : "opacity:.45"}">
+      <div class="field" style="margin-top:12px"><label for="raArea">${T("יישוב", "Town")}</label><input id="raArea" list="orefAreas" value="${esc(ra.areas.join(", "))}" placeholder="${T("למשל: נתניה", "e.g. נתניה")}"><datalist id="orefAreas">${(window.OREF_AREAS || []).map((a) => `<option value="${esc(a)}">`).join("")}</datalist></div>
+      <div class="sw"><div class="t"><b>${T("להודיע למשפחה בוואטסאפ", "Tell the family on WhatsApp")}</b><span>${T("לאיש הקשר הראשון שמסומן \"בחירום\"", "To the first contact marked \"emergency\"")}</span></div>${toggle('id="raFam"', ra.tell_family !== false)}</div>
+      ${feedLine ? `<p class="lead" style="margin:8px 0 0">${feedLine}</p>` : ""}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><button class="btn quiet" id="raTest" ${ra.on && !changed.alerts ? "" : "disabled"}>${T("בדיקה: רינה תגיד התרעה לדוגמה", "Test: Rina says a sample alert")}</button></div><div class="msg" id="raMsg"></div></div>
+      ${helpBox(T("חשוב לדעת", "Good to know"), T("רינה היא קול נוסף בבית, לא תחליף לצופר ולאפליקציה הרשמית של פיקוד העורף. ההתרעות מגיעות מאותו מקור שהאתר של פיקוד העורף משתמש בו, ועובדות רק כשהטאבלט מחובר לאינטרנט בישראל.", "Rina is an extra voice at home, not a replacement for the siren or the official Home Front Command app. Alerts come from the same source the Home Front Command website uses, and work only when the tablet is online in Israel."))}`;
+    $("#raOn", v).onchange = (e) => { ra.on = e.target.checked; drawAlerts(); dirty("alerts"); };
+    $("#raFam", v).onchange = (e) => { ra.tell_family = e.target.checked; dirty("alerts"); };
+    $("#raArea", v).onchange = (e) => { ra.areas = e.target.value.split(/[,،]/).map((x) => x.trim()).filter(Boolean).slice(0, 5); dirty("alerts"); };
+    $("#raTest", v).onclick = async (e) => {
+      e.target.disabled = true; const m = $("#raMsg", v);
+      try { const r = await eventsApi({ mode: "alerts_test", by: S.name || S.adminEmail }); S.data.alerts = r; m.className = "msg ok"; m.textContent = T("נשלח. תוך כמה דקות רינה תגיד התרעה לדוגמה (\"זאת רק בדיקה\").", "Sent. Within a few minutes Rina will say a sample alert (\"this is only a test\")."); }
+      catch { m.className = "msg err"; m.textContent = T("לא הצלחתי לשלוח.", "Couldn't send."); e.target.disabled = false; }
+    };
+  };
   const TOPICS = [["morning", T("בוקר טוב", "Morning hello"), T("היום, התאריך, מזג האוויר והיומן (מ-8:00)", "Day, date, weather and today's calendar (from 08:00)")],
     ["calendar", T("יומן", "Calendar"), T("שעה לפני תור, ובערב על מה שיש מחר", "An hour before an appointment, and in the evening for tomorrow")],
     ["whatsapp", T("הודעה ממשפחה שלא נקראה", "Unread family message"), T("אחרי יותר משעה", "After more than an hour")],
@@ -903,7 +936,7 @@ async function vRina(v) {
     bind("bLang", "language"); bind("bShop", "shopping_to"); bind("bOwner", "owner_name"); bind("bG", "owner_gender");
     bind("bWake", "wake_word", (el) => el.checked); bind("bBi", "bilingual", (el) => el.checked); bind("bVoice", "voice_id", (el) => el.checked);
   };
-  drawBasics(); drawTalk(); drawBtns();
+  drawBasics(); drawTalk(); drawBtns(); drawAlerts();
 }
 
 // ======================================================================
@@ -938,7 +971,7 @@ function vMore(v) {
   const row = (k, ic, a, s) => `<a class="sw" href="#${k}" style="text-decoration:none;align-items:center">${icon(ic)}<div class="t"><b>${a}</b><span>${s}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>`;
   v.innerHTML = `<div class="ph"><h1>${T("עוד", "More")}</h1></div><div class="card" style="padding:6px 20px">
     ${row("schedule", "i-cal", T("תוכן אישי", "Personal content"), T("תוכנית שבועית, שבת, חגים, ימי הולדת", "Weekly program, Shabbat, holidays, birthdays"))}
-    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים", "Language, owner, Hey Rina, proactive, buttons"))}
+    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים, התרעות", "Language, owner, Hey Rina, proactive, buttons, alerts"))}
     ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}
     ${asAdmin() ? row("adoption", "i-spark", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), T("כמה ואיך משתמשים ברינה, יום אחרי יום", "How much and how Rina is used, day by day")) : ""}
     ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}
