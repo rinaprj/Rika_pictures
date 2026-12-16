@@ -31,6 +31,7 @@ const S = {
   name: store.get("rina-name"),
   admin: store.get("nirdi-admin"),
   adminEmail: store.get("nirdi-admin-email"),
+  adminRole: store.get("nirdi-admin-role"),
   tablet: store.get("nirdi-tablet"),
   info: null,          // { name, app_version, last_seen, channel, battery }
   data: {},            // cached loads per area
@@ -959,9 +960,11 @@ function localInput(iso) {
 }
 async function vTech(v) {
   v.innerHTML = `<div class="ph"><h1>${T("טכני", "Technical")}</h1><p>${T("לצוות Nirdi בלבד. המשפחה לא רואה את העמוד הזה.", "Nirdi staff only. The family doesn't see this page.")}</p></div>
-    <div class="card" id="tk"><div class="empty"><span class="spin"></span></div></div>`;
+    <div class="card" id="tk"><div class="empty"><span class="spin"></span></div></div>
+    ${S.adminRole === "owner" ? `<div class="card" id="dl" style="margin-top:16px"><div class="empty"><span class="spin"></span></div></div>` : ""}`;
   let r;
   try { r = await consoleApi({ mode: "tech_get", tablet: S.tablet }); } catch { $("#tk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  if (S.adminRole === "owner") vDeletion($("#dl", v), r.tablet.name);
   const draw = () => {
     const st = r.status || {}, u = r.usage || {}, t = r.tech || {};
     const ok = (b, he, en) => `<span class="chip ${b ? "on" : "bad"}">${b ? "✓" : "✗"} ${T(he, en)}</span>`;
@@ -994,6 +997,49 @@ async function vTech(v) {
     if ($("#hoClear", v)) $("#hoClear", v).onclick = () => save({ handover_at: "" }, T("נוקה. ״שימוש והטמעה״ סופר שוב הכול.", "Cleared. Adoption counts everything again."));
   };
   draw();
+}
+
+// ======================================================================
+// Nirdi console: delete ALL of a tablet's data, only on request (owner only).
+// The request waits 30 days (it can be cancelled), then a daily job deletes everything.
+// "Delete now" skips the wait. The privacy policy promises deletion within 30 days of a request.
+// ======================================================================
+async function vDeletion(box, tabletName) {
+  let list;
+  try { list = (await consoleApi({ mode: "delete_list" })).requests || []; }
+  catch { box.innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const mine = list.filter((q) => q.device_id === S.tablet);
+  const open = mine.find((q) => !q.done_at && !q.cancelled_at);
+  const day = (iso) => new Date(iso).toLocaleDateString(EN ? "en-GB" : "he-IL", { day: "numeric", month: "long", year: "numeric" });
+  box.innerHTML = `<h2>${T("מחיקת כל המידע של הטאבלט", "Delete all of this tablet's data")}</h2>
+    <p class="lead">${T("רק לפי בקשה של המשתמש/ת או המשפחה, אף פעם לא אוטומטית. נמחקים: שיחות, זיכרונות, תרופות, תמונות, אנשי קשר, יומן, הקלטות, יומנים וספירות שימוש. אחרי המחיקה הטאבלט מפסיק לעבוד עם השרת. המחיקה מתבצעת 30 יום אחרי הבקשה (אפשר לבטל עד אז), או מיד בלחיצה על ״למחוק עכשיו״.",
+      "Only when the user or family asks, never automatically. Deletes conversations, memories, medications, photos, contacts, calendar, recordings, logs and usage counts. After that the tablet no longer works with the server. Deletion happens 30 days after the request (it can be cancelled until then), or at once with \u201cDelete now\u201d.")}</p>
+    ${open ? `<p style="margin:0 0 12px"><span class="chip bad">${T("בקשת מחיקה פתוחה", "Deletion requested")}</span> ${T("נרשמה", "Recorded")} ${esc(day(open.requested_at))} ${T("על ידי", "by")} <span class="ltr">${esc(open.requested_by)}</span>${open.requested_for ? ` · ${esc(open.requested_for)}` : ""}. <b>${T("תימחק ב-", "Will be deleted on ")}${esc(day(open.delete_after))}</b>.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" id="dCancel">${T("ביטול הבקשה", "Cancel the request")}</button><button class="btn coral" id="dNow">${T("למחוק עכשיו", "Delete now")}</button></div>`
+    : `<button class="btn coral" id="dReq">${T("רישום בקשת מחיקה", "Record a deletion request")}</button>`}
+    ${mine.filter((q) => q !== open).map((q) => `<p class="lead" style="margin:12px 0 0">${esc(day(q.requested_at))}: ${q.done_at ? T("נמחק", "deleted") + " " + esc(day(q.done_at)) : T("בוטל", "cancelled") + " " + esc(day(q.cancelled_at))}</p>`).join("")}`;
+  const typed = (title, text, ok, extra) => new Promise((res) => {
+    sheet(`<h2 style="margin-bottom:8px">${esc(title)}</h2><p style="color:var(--soft);margin:0 0 14px">${esc(text)}</p>
+      ${extra ? `<div class="field"><label for="dFor">${T("מי ביקש ואיך (למשל: אורנה, בת, במייל)", "Who asked and how (e.g. Orna, daughter, by email)")}</label><input id="dFor"></div>` : ""}
+      <div class="field"><label for="dName">${T("להקלדת שם הטאבלט לאישור:", "Type the tablet's name to confirm:")} <b>${esc(tabletName)}</b></label><input id="dName" dir="auto" autocomplete="off"></div>
+      <div style="display:flex;gap:10px"><button class="btn coral" style="flex:1" id="cOk">${esc(ok)}</button><button class="btn quiet" data-close>${T("ביטול", "Cancel")}</button></div>`,
+    (b) => { $("#cOk", b).onclick = () => { const n = $("#dName", b).value.trim(), f = extra ? $("#dFor", b).value.trim() : ""; closeSheet(); res({ n, f }); }; $("[data-close]", b).addEventListener("click", () => res(null)); });
+  });
+  const fail = (e) => toast(String(e && e.message || "").includes("confirm_name") ? T("השם לא תואם", "The name doesn't match") : T("הפעולה נכשלה", "That didn't work"), true);
+  if ($("#dReq", box)) $("#dReq", box).onclick = async () => {
+    const a = await typed(T("לרשום בקשת מחיקה?", "Record a deletion request?"), T("כל המידע של הטאבלט יימחק בעוד 30 יום. עד אז אפשר לבטל.", "All of this tablet's data will be deleted in 30 days. You can cancel until then."), T("רישום", "Record"), true);
+    if (!a) return;
+    try { await consoleApi({ mode: "delete_request", tablet: S.tablet, confirm_name: a.n, requested_for: a.f }); toast(T("נרשם. המחיקה בעוד 30 יום.", "Recorded. Deletion in 30 days.")); vDeletion(box, tabletName); } catch (e) { fail(e); }
+  };
+  if ($("#dCancel", box)) $("#dCancel", box).onclick = async () => {
+    if (!(await confirmSheet(T("לבטל את בקשת המחיקה?", "Cancel the deletion request?"), T("המידע יישאר.", "The data stays."), T("ביטול הבקשה", "Cancel request")))) return;
+    try { await consoleApi({ mode: "delete_cancel", id: open.id }); toast(T("הבקשה בוטלה.", "Request cancelled.")); vDeletion(box, tabletName); } catch (e) { fail(e); }
+  };
+  if ($("#dNow", box)) $("#dNow", box).onclick = async () => {
+    const a = await typed(T("למחוק עכשיו את כל המידע?", "Delete all data now?"), T("אי אפשר לבטל את זה. הטאבלט יפסיק לעבוד עם השרת.", "This can't be undone. The tablet will stop working with the server."), T("למחוק הכול", "Delete everything"), false);
+    if (!a) return;
+    try { await consoleApi({ mode: "delete_now", id: open.id, confirm_name: a.n }); toast(T("כל המידע נמחק.", "All data deleted.")); S.tablet = ""; store.set("nirdi-tablet", ""); S.info = null; S.data = {}; location.hash = "#tablets"; } catch (e) { fail(e); }
+  };
 }
 
 // ======================================================================
