@@ -165,6 +165,9 @@ details.help summary::-webkit-details-marker{display:none}
 
 /* rina */
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}
+.modes.three{grid-template-columns:repeat(3,1fr)}
+.modes.three .mode{display:flex;flex-direction:column;align-items:flex-start}
+@media(max-width:640px){.modes.three{grid-template-columns:1fr}}
 .mode{border:1.5px solid var(--line);border-radius:16px;padding:16px;text-align:start;background:#fff}
 .mode b{display:block;font-size:17px;margin:6px 0 2px}
 .mode span{color:var(--muted);font-size:14px}
