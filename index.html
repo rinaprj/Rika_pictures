@@ -77,6 +77,7 @@
       <label data-en="How Rina talks">איך רינה מדברת</label>
       <p class="sub" style="margin:4px 0 8px" data-en="Only answer when spoken to, or also speak up by herself when something matters. Medication reminders and holiday music work either way.">רק לענות כשפונים אליה, או גם לפנות בעצמה כשיש משהו חשוב. תזכורות התרופות ומוזיקת החגים עובדות בכל מקרה.</p>
       <label class="opt"><input type="radio" name="talkMode" value="responsive"> <span data-en="Responsive: answers only when spoken to">רק עונה: מדברת רק כשפונים אליה</span></label>
+      <label class="opt"><input type="radio" name="talkMode" value="brief"> <span data-en="Short and to the point: answers only when spoken to, briefly, no small talk">קצרה ועניינית: מדברת רק כשפונים אליה, בתשובות קצרות וישר לעניין</span></label>
       <label class="opt"><input type="radio" name="talkMode" value="proactive"> <span data-en="Proactive: also starts a conversation by herself">יוזמת: גם פונה בעצמה כשיש משהו חשוב</span></label>
       <div id="talkMore">
         <p class="sub" style="margin:12px 0 4px" data-en="What she speaks up about:">על מה היא פונה:</p>
@@ -268,7 +269,7 @@ function fillTalk(p) {
   const v = { ...TALK_DEFAULTS, ...(p || {}), topics: { ...TALK_DEFAULTS.topics, ...((p && p.topics) || {}) } };
   // Saved before, but never as proactive: show the suggested topics, not all-off.
   if (!p || !p.topics) v.topics = { ...TALK_DEFAULTS.topics };
-  document.querySelector(`input[name=talkMode][value=${v.mode === "proactive" ? "proactive" : "responsive"}]`).checked = true;
+  document.querySelector(`input[name=talkMode][value=${["proactive", "brief"].includes(v.mode) ? v.mode : "responsive"}]`).checked = true;
   document.querySelectorAll("[data-topic]").forEach((c) => c.checked = !!v.topics[c.dataset.topic]);
   $("maxPerDay").value = String(v.max_per_day); $("askFirst").checked = v.ask_first !== false;
   $("quietFrom").value = v.quiet_from || ""; $("quietTo").value = v.quiet_to || "";

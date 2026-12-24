@@ -460,7 +460,7 @@ async function vHome(v) {
   loadContacts().then((c) => { const sos = c.filter((x) => x.emergency).map((x) => x.name); fill("people", T(`${c.length} אנשי קשר`, `${c.length} contacts`), sos.length ? T("בחירום: ", "Emergency: ") + sos.join(", ") : T("אף אחד לא מסומן לחירום", "Nobody marked for emergency"), true); }).catch(() => {});
   loadMeds().then((m) => { const n = nextDose(m.meds || []); const wk = weekStats(m.log || []); fill("meds", n ? T("הבאה: ", "Next: ") + n : T("אין רשימה עדיין", "No list yet"), wk.total ? T(`השבוע: ${wk.taken} מתוך ${wk.total} אושרו`, `This week: ${wk.taken} of ${wk.total} confirmed`) : "", wk.total && wk.taken < wk.total); }).catch(() => {});
   loadEvents().then((r) => { const on = (r.events || []).filter((e) => e.enabled); fill("schedule", on.length ? T(`${on.length} פעילים`, `${on.length} active`) : T("עוד לא הוגדר", "Not set yet"), ""); }).catch(() => {});
-  Promise.all([loadTalk(), loadButtons()]).then(([t, b]) => fill("rina", t?.mode === "proactive" ? T("יוזמת", "Proactive") : T("רק עונה כשפונים אליה", "Answers only when spoken to"), b?.enabled ? T("כפתורים גדולים: פעילים", "Big buttons: on") : "")).catch(() => {});
+  Promise.all([loadTalk(), loadButtons()]).then(([t, b]) => fill("rina", t?.mode === "proactive" ? T("יוזמת", "Proactive") : t?.mode === "brief" ? T("עונה קצר ולעניין", "Short, to-the-point answers") : T("רק עונה כשפונים אליה", "Answers only when spoken to"), b?.enabled ? T("כפתורים גדולים: פעילים", "Big buttons: on") : "")).catch(() => {});
 }
 function tile(k, ic, title, line = "…", tag = " ") {
   return `<a class="tile" href="#${k}" data-tile="${k}"><div class="ic">${icon(ic)}</div><b>${esc(title)}</b><div class="v">${esc(line)}</div><div class="tag">${esc(tag)}</div></a>`;
@@ -840,9 +840,10 @@ async function vRina(v) {
     ["quiet_check", T("בוקר שקט", "Quiet morning"), T("אם עד השעה שנקבעה אף אחד לא דיבר איתה, היא שואלת אם הכל בסדר. אין תשובה פעמיים? וואטסאפ למשפחה.", "If nobody spoke with her by the set time, she asks if all is well. No answer twice? The family gets a WhatsApp.")],
     ["summary", T("סיכום יומי למשפחה", "Daily summary to family"), T("בוואטסאפ, בשעה שנקבעה (היא לא שומעת כלום)", "On WhatsApp at the set time (she hears nothing)")]];
   const drawTalk = () => {
-    const pro = t.mode === "proactive";
-    $("#talk", v).innerHTML = `<h2>${T("מתי רינה מדברת", "When Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה.", "Medication reminders and holiday music work either way.")}</p>
-      <div class="modes"><button class="mode ${pro ? "" : "on"}" data-mode="responsive" aria-pressed="${!pro}">${icon("i-ear")}<b>${T("רק עונה", "Responsive")}</b><span>${T("מדברת רק כשפונים אליה", "Speaks only when spoken to")}</span></button>
+    const pro = t.mode === "proactive", brief = t.mode === "brief";
+    $("#talk", v).innerHTML = `<h2>${T("איך ומתי רינה מדברת", "How and when Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה.", "Medication reminders and holiday music work either way.")}</p>
+      <div class="modes three"><button class="mode ${pro || brief ? "" : "on"}" data-mode="responsive" aria-pressed="${!pro && !brief}">${icon("i-ear")}<b>${T("רק עונה", "Responsive")}</b><span>${T("מדברת רק כשפונים אליה, בחום, כמו חברה", "Speaks only when spoken to, warm like a friend")}</span></button>
+      <button class="mode ${brief ? "on" : ""}" data-mode="brief" aria-pressed="${brief}">${icon("i-chat")}<b>${T("קצרה ועניינית", "Short and to the point")}</b><span>${T("מדברת רק כשפונים אליה. תשובות קצרות, ישר לעניין", "Speaks only when spoken to. Brief answers, straight to the point")}</span></button>
       <button class="mode ${pro ? "on" : ""}" data-mode="proactive" aria-pressed="${pro}">${icon("i-spark")}<b>${T("יוזמת", "Proactive")}</b><span>${T("גם פונה בעצמה כשיש משהו חשוב", "Also speaks up when something matters")}</span></button></div>
       ${pro ? `<div class="sec">${T("על מה היא פונה", "What she speaks up about")}</div>${TOPICS.map(([k, a, s]) => `<div class="sw"><div class="t"><b>${a}</b><span>${s}</span></div>${toggle(`data-topic="${k}"`, t.topics[k])}</div>`).join("")}
       <div class="row2" style="margin-top:12px"><div class="field"><label for="checkBy">${T("בדיקת בוקר שקט בשעה", "Quiet-morning check at")}</label><input id="checkBy" type="time" value="${esc(t.check_by)}"></div>
