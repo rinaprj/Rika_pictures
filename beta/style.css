@@ -220,6 +220,7 @@ details.help summary::-webkit-details-marker{display:none}
 .tabletrow{display:flex;align-items:center;gap:14px;padding:14px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;width:100%;background:none;border-inline:0;border-bottom:0;text-align:start;font:inherit;cursor:pointer}
 .tabletrow:first-child{border-top:0}
 .chip.bad{background:#fde7e1;border-color:#f6c2b5;color:#a8321a}
+.vergap{margin-top:8px;padding:6px 10px;border-radius:10px;background:#fde7e1;border:1px solid #f6c2b5;color:#a8321a;font-size:14px;line-height:1.4}
 .chip.test{background:#e8e4f6;border-color:#d4cdee;color:#433a7a}
 .adminbar{background:var(--coral);color:#fff;font-size:14px}
 .adminbar .in{max-width:1120px;margin:0 auto;padding:6px 20px;display:flex;gap:12px;align-items:center}

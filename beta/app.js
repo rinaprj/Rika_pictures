@@ -131,6 +131,17 @@ function health(iso) {
   const m = (Date.now() - new Date(iso).getTime()) / 60000;
   return m < 20 ? "ok" : m < 180 ? "off" : "dead";
 }
+// Why a tablet isn't on the official build (what the main channel offers); "" when it is, or when unknown.
+function versionGap(t, official) {
+  if (!official || !t.active || t.app_version === official.version) return "";
+  if (t.update_channel === "test") return T("טאבלט בדיקה: מקבל גרסאות ניסיון לפני כולם", "Test tablet: gets trial versions before everyone");
+  if (!t.app_version) return T("עוד לא הותקנה בו רינה, או שלא התחבר לשרת", "Rina isn't installed yet, or it never connected");
+  if (t.app_version > official.version) return T("גרסה חדשה מהרשמית, הותקנה ידנית", "Newer than the official version, installed by hand");
+  if (Number(t.status?.update_held) === official.version) return T("העדכון ירד ומחכה לאישור בטאבלט. להדליק: Settings ← Apps ← רינה ← Install unknown apps, ולוודא ש-Play Protect כבוי", "The update is downloaded and waits for approval on the tablet. Turn on: Settings → Apps → רינה → Install unknown apps, and check Play Protect is off");
+  if (health(t.last_seen) !== "ok") return T("לא מחובר, יתעדכן כשיידלק ויתחבר לאינטרנט", "Offline, will update when it's on and online");
+  if (official.at && Date.now() - new Date(official.at).getTime() < 3600e3) return T("הגרסה יצאה עכשיו, הטאבלט אמור להתעדכן בקרוב", "The version just came out, the tablet should update soon");
+  return T("העדכון עוד לא הותקן, והטאבלט לא דיווח למה. לבדוק אותו", "The update isn't installed yet and the tablet didn't say why. Check it");
+}
 const displayName = () => S.info?.name || T("הטאבלט", "the tablet");
 
 // ---------- navigation ----------
@@ -414,6 +425,7 @@ async function vTablets() {
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
     <a class="pill" href="#requests" style="text-decoration:none">${T("רשימת נירדי", "Nirdi list")}</a><a class="pill" href="#words" style="text-decoration:none">${T("הגייה (לכל הטאבלטים)", "Pronunciation (all tablets)")}</a><a class="pill" href="#staff" style="text-decoration:none">${T("צוות", "Staff")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button><button class="pill" id="out">${T("יציאה", "Sign out")}</button></div></header>
     <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("כל הטאבלטים", "All tablets")}</h1><p>${T("לוחצים על טאבלט כדי לפתוח את ההגדרות שלו, בדיוק כמו שהמשפחה רואה.", "Tap a tablet to open its settings, exactly as its family sees them.")}</p></div>
+    <p id="official" class="lead" style="margin:0 0 10px"></p>
     <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div>
     <div class="sec">${T("לכל הטאבלטים", "For all tablets")}</div>
     <div class="card" style="padding:6px 20px">
@@ -428,12 +440,15 @@ async function vTablets() {
     const j = await r.json();
     if (!r.ok) { if (j.error === "admin_login") return signOutAdmin(true); throw new Error(); }
     const colors = ["#d9482b", "#5d4a5f", "#5f7f5c", "#b5654a", "#6b7fa8"];
+    const gaps = (j.tablets || []).filter((t) => versionGap(t, j.official)).length;
+    $("#official").innerHTML = j.official ? `${T("הגרסה הרשמית", "Official version")}: <b>${esc(j.official.version)}</b> · ${gaps ? `<b style="color:#a8321a">${T(gaps === 1 ? "טאבלט אחד לא בגרסה הרשמית" : `${gaps} טאבלטים לא בגרסה הרשמית`, gaps === 1 ? "1 tablet isn't on it" : `${gaps} tablets aren't on it`)}</b>` : T("כל הטאבלטים מעודכנים", "All tablets are up to date")}` : "";
     $("#list").innerHTML = (j.tablets || []).map((t, i) => {
-      const h = health(t.last_seen), st = t.status || {};
+      const h = health(t.last_seen), st = t.status || {}, gap = versionGap(t, j.official);
       return `<button class="tabletrow" data-id="${esc(t.id)}"><div class="av" style="background:${colors[i % colors.length]}">${esc((t.name || "?").trim()[0] || "?")}</div>
         <div class="nm" style="flex:1;min-width:0"><b style="display:block">${esc(t.name || T("ללא שם", "No name"))}</b>
         <span style="color:var(--muted);font-size:14px">${T("גרסה", "Version")} ${esc(t.app_version ?? "–")} · ${t.update_channel === "test" ? T("ערוץ בדיקה", "test channel") : T("ערוץ יציב", "stable channel")}${t.active ? "" : " · " + T("מושבת", "disabled")}</span>
-        <div class="chips"><span class="chip ${h === "ok" ? "on" : "bad"}">${h === "ok" ? "●" : "○"} ${esc(ago(t.last_seen))}</span>${st.battery != null ? `<span class="chip">${T("סוללה", "Battery")} ${esc(st.battery)}%${st.charging ? " ⚡" : ""}</span>` : ""}${t.update_channel === "test" ? `<span class="chip test">${T("בדיקה", "Test")}</span>` : ""}${t.week ? `<span class="chip" title="${T("7 הימים האחרונים", "Last 7 days")}">${T("השבוע", "7 days")}: ${esc(t.week.conversations)} ${T("שיחות", "talks")} · ${esc(t.week.active_days)}/7 ${T("ימים", "days")}</span>` : ""}</div></div>
+        <div class="chips"><span class="chip ${h === "ok" ? "on" : "bad"}">${h === "ok" ? "●" : "○"} ${esc(ago(t.last_seen))}</span>${st.battery != null ? `<span class="chip">${T("סוללה", "Battery")} ${esc(st.battery)}%${st.charging ? " ⚡" : ""}</span>` : ""}${t.update_channel === "test" ? `<span class="chip test">${T("בדיקה", "Test")}</span>` : ""}${t.week ? `<span class="chip" title="${T("7 הימים האחרונים", "Last 7 days")}">${T("השבוע", "7 days")}: ${esc(t.week.conversations)} ${T("שיחות", "talks")} · ${esc(t.week.active_days)}/7 ${T("ימים", "days")}</span>` : ""}</div>
+        ${gap ? `<div class="vergap"><b>${T("לא בגרסה הרשמית", "Not on the official version")}:</b> ${esc(gap)}</div>` : ""}</div>
         ${icon("i-chev", 'style="color:var(--muted)' + (EN ? ';transform:scaleX(-1)' : '') + '"')}</button>`;
     }).join("") || `<div class="empty">${T("אין טאבלטים.", "No tablets.")}</div>`;
     $$(".tabletrow").forEach((b) => b.onclick = () => { S.tablet = b.dataset.id; store.set("nirdi-tablet", S.tablet); S.info = null; location.hash = "#home"; });
