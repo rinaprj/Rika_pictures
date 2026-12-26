@@ -989,7 +989,9 @@ const BTN_DEFAULT = { enabled: false, hold_help: true, keys: [{ action: "talk" }
 async function vRina(v) {
   v.innerHTML = `<div class="ph"><h1>${T("איך רינה מתנהגת", "How Rina behaves")}</h1><p>${T("ההגדרות מגיעות לטאבלט תוך כמה דקות.", "Settings reach the tablet within a few minutes.")}</p></div>
     <div class="card" id="basics"><div class="empty"><span class="spin"></span></div></div>
-    <div class="card" id="talk"><div class="empty"><span class="spin"></span></div></div><div class="card" id="btns"><div class="empty"><span class="spin"></span></div></div>`;
+    <div class="card" id="talk"><div class="empty"><span class="spin"></span></div></div><div class="card" id="btns"><div class="empty"><span class="spin"></span></div></div>
+    <div class="card" id="email"><div class="empty"><span class="spin"></span></div></div>`;
+  vEmail($("#email", v));
   let talk, btn, basicsRaw, contacts = [];
   try { [talk, btn, basicsRaw] = await Promise.all([loadTalk(), loadButtons(), loadBasics()]); contacts = await loadContacts().catch(() => []); }
   catch { $("#talk", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; $("#btns", v).innerHTML = ""; $("#basics", v).innerHTML = ""; return; }
@@ -1082,6 +1084,79 @@ async function vRina(v) {
   drawBasics(); drawTalk(); drawBtns();
 }
 
+// Email (inside "How Rina behaves"): connect a mailbox so Rina reads new mail aloud and sends emails
+// by voice (after a spoken yes). Gmail through "Sign in with Google"; Outlook later.
+// Connect/disconnect act at once; the two options have their own save button.
+const emailApi = (b) => call("rina-email", b);
+async function vEmail(box) {
+  const back = (location.hash.match(/email=([a-z]+)/) || [])[1];
+  if (back) {
+    history.replaceState(null, "", location.pathname + location.search + "#rina");
+    const msg = { ok: T("תיבת המייל חוברה.", "The mailbox is connected."), cancelled: T("החיבור בוטל.", "Connecting was cancelled."),
+      scopes: T("צריך לסמן את שתי ההרשאות (קריאה ושליחה). נסו שוב.", "Both permissions (read and send) are needed. Try again."),
+      expired: T("עבר יותר מדי זמן. נסו שוב.", "That took too long. Try again.") }[back] || T("החיבור נכשל. נסו שוב.", "Connecting failed. Try again.");
+    toast(msg, back !== "ok");
+  }
+  let r;
+  try { r = await emailApi({ mode: "get" }); }
+  catch { box.innerHTML = `<h2>${T("אימייל", "Email")}</h2><div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+  const acc = r.account;
+  const head = `<div style="display:flex;align-items:center;gap:10px">${icon("i-mail", 'style="color:var(--coral)"')}<h2 style="margin:0">${T("אימייל", "Email")}</h2></div>`;
+  const how = helpBox(T("מה רינה עושה עם המייל?", "What does Rina do with email?"), T(
+    "שואלים \"יש לי מיילים חדשים?\" והיא אומרת ממי ועל מה. \"תקראי את המייל מאורנה\" והיא מקריאה. \"תעני לה ש...\" או \"תשלחי מייל לאייל ש...\" והיא אומרת את הנוסח ושואלת \"לשלוח?\". שום דבר לא נשלח בלי \"כן\". היא לא מוחקת ולא מסמנת מיילים, לא מקריאה קישורים, ומזהירה ממיילים שמבקשים כסף, סיסמה או קוד. היא קוראת את המיילים רק כשמדברים איתה עליהם.",
+    "Ask \"Do I have new emails?\" and she says who wrote and what about. \"Read me the email from Ruth\" and she reads it. \"Reply that...\" or \"Email Noah that...\" and she says the text and asks \"Shall I send it?\". Nothing is sent without a yes. She never deletes or marks mail, never reads out links, and warns about mail asking for money, passwords or codes. She reads the mailbox only while you talk with her about email."));
+  if (!acc) {
+    box.innerHTML = `${head}<p class="lead">${T("רינה יכולה להקריא מיילים חדשים ולשלוח מיילים בקול. מחברים את תיבת המייל של מי שמשתמש בטאבלט.", "Rina can read new emails aloud and send emails by voice. Connect the mailbox of the person who uses the tablet.")}</p>
+      <div class="row2"><div class="field"><label for="eProv">${T("שירות המייל", "Email service")}</label><select id="eProv"><option value="gmail">Gmail</option><option value="outlook" disabled>Outlook / Hotmail (${T("בקרוב", "soon")})</option><option value="other" disabled>${T("אחר", "Other")} (${T("בקרוב", "soon")})</option></select></div>
+        <div class="field"><label for="eHint">${T("כתובת המייל (לא חובה)", "Email address (optional)")}</label><input id="eHint" dir="ltr" type="email" placeholder="name@gmail.com"></div></div>
+      ${r.ready ? `<button class="btn coral" id="eConn">${icon("i-link")}${T("התחברות עם Google", "Sign in with Google")}</button>
+      <p class="lead" style="margin:8px 0 0">${T("נפתח דף של Google. נכנסים לחשבון, מסמנים את שתי ההרשאות (קריאה ושליחה) ומאשרים. אם Google מציגה \"האפליקציה לא אומתה\", לוחצים \"מתקדם\" ואז \"מעבר אל\".", "A Google page opens. Sign in, tick both permissions (read and send) and allow. If Google says the app isn't verified, click Advanced, then Go to.")}</p>`
+      : `<div class="note">${icon("i-alert")}<div>${T("החיבור ל-Gmail עוד לא הופעל בשרת. צוות Nirdi עובד על זה.", "Gmail connection isn't switched on in the server yet. The Nirdi team is on it.")}</div></div>`}
+      <div class="msg" id="eMsg"></div>${how}`;
+    const c = $("#eConn", box);
+    if (c) c.onclick = async () => {
+      c.disabled = true;
+      try {
+        const j = await emailApi({ mode: "start", provider: $("#eProv", box).value, login_hint: $("#eHint", box).value.trim(), return_to: location.origin + location.pathname, by: S.name || S.adminEmail || "" });
+        location.href = j.url;
+      } catch { c.disabled = false; $("#eMsg", box).className = "msg err"; $("#eMsg", box).textContent = T("לא הצלחתי להתחיל. נסו שוב.", "Couldn't start. Try again."); }
+    };
+    return;
+  }
+  const st = { can_send: acc.settings?.can_send !== false, signature: acc.settings?.signature || "" };
+  const bad = acc.status === "reconnect";
+  box.innerHTML = `${head}
+    <div class="sw" style="border-top:0"><div class="t"><b dir="ltr" style="text-align:start">${esc(acc.address)}</b><span>${esc(acc.provider === "gmail" ? "Gmail" : acc.provider)} · ${T("חובר", "connected")} ${esc(ago(acc.connected_at))}${acc.connected_by ? " · " + esc(acc.connected_by) : ""}</span></div></div>
+    ${bad ? `<div class="note" style="margin:8px 0">${icon("i-alert")}<div><b>${T("הגישה לתיבה פגה.", "Access to the mailbox has expired.")}</b> ${T("צריך לחבר מחדש.", "Please connect it again.")}</div></div>` : ""}
+    <div class="sw"><div class="t"><b>${T("רינה יכולה לשלוח מיילים", "Rina may send emails")}</b><span>${T("תמיד אחרי שהיא אומרת את הנוסח ושואלת \"לשלוח?\". כבוי = רק קריאה.", "Always after she says the text and asks \"Shall I send it?\". Off = read only.")}</span></div>${toggle('id="eSend"', st.can_send)}</div>
+    <div class="field" style="margin-top:10px"><label for="eSig">${T("שורת חתימה בסוף כל מייל (לא חובה)", "Signature line at the end of every email (optional)")}</label><input id="eSig" value="${esc(st.signature)}" placeholder="${T("למשל: נשלח בעזרת רינה", "e.g. Sent with Rina")}"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+      <button class="btn" id="eSave">${T("שמירה", "Save")}</button>
+      <button class="btn quiet" id="eTest">${T("בדיקה: לקרוא את התיבה", "Test: read the mailbox")}</button>
+      ${bad ? `<button class="btn coral" id="eRe">${T("חיבור מחדש", "Connect again")}</button>` : ""}
+      <button class="btn ghost" id="eOff">${T("ניתוק", "Disconnect")}</button></div>
+    <div class="msg" id="eMsg"></div>${how}`;
+  const m = $("#eMsg", box), say = (t, ok) => { m.className = "msg " + (ok ? "ok" : "err"); m.textContent = t; };
+  $("#eSave", box).onclick = async () => {
+    try { await emailApi({ mode: "settings", settings: { can_send: $("#eSend", box).checked, signature: $("#eSig", box).value.trim() } }); say(T("נשמר.", "Saved."), true); }
+    catch { say(FAILED()); }
+  };
+  $("#eTest", box).onclick = async () => {
+    say(T("בודקת…", "Checking…"), true);
+    try {
+      const j = await emailApi({ mode: "test" });
+      say(j.newest ? T(`עובד. ${j.count} מיילים אחרונים, ${j.unread} לא נקראו. החדש ביותר: ${j.newest.from}, "${j.newest.subject}".`, `Works. ${j.count} recent emails, ${j.unread} unread. Newest: ${j.newest.from}, "${j.newest.subject}".`)
+        : T("עובד. אין מיילים מהשבועיים האחרונים.", "Works. No email from the last two weeks."), true);
+    } catch (e) { say(e.message === "reconnect" ? T("הגישה פגה. צריך לחבר מחדש.", "Access expired. Connect again.") : T("הקריאה נכשלה.", "Reading failed.")); }
+  };
+  const re = $("#eRe", box);
+  if (re) re.onclick = async () => { try { location.href = (await emailApi({ mode: "start", provider: acc.provider, login_hint: acc.address, return_to: location.origin + location.pathname, by: S.name || S.adminEmail || "" })).url; } catch { say(T("לא הצלחתי להתחיל.", "Couldn't start.")); } };
+  $("#eOff", box).onclick = async () => {
+    if (!(await confirmSheet(T("לנתק את תיבת המייל?", "Disconnect the mailbox?"), T("רינה לא תוכל לקרוא או לשלוח מיילים. הגישה שלה בחשבון Google תבוטל.", "Rina won't be able to read or send email. Her access in the Google account is removed."), T("ניתוק", "Disconnect"), true))) return;
+    try { await emailApi({ mode: "disconnect" }); toast(T("נותק.", "Disconnected.")); vEmail(box); } catch { say(T("הניתוק נכשל.", "Disconnecting failed.")); }
+  };
+}
+
 // ======================================================================
 // Code & access, More
 // ======================================================================
@@ -1114,7 +1189,7 @@ function vMore(v) {
   const row = (k, ic, a, s) => `<a class="sw" href="#${k}" style="text-decoration:none;align-items:center">${icon(ic)}<div class="t"><b>${a}</b><span>${s}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>`;
   v.innerHTML = `<div class="ph"><h1>${T("עוד", "More")}</h1></div><div class="card" style="padding:6px 20px">
     ${row("schedule", "i-cal", T("תוכן אישי", "Personal content"), T("תוכנית שבועית, שבת, חגים, ימי הולדת", "Weekly program, Shabbat, holidays, birthdays"))}
-    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים", "Language, owner, Hey Rina, proactive, buttons"))}
+    ${row("rina", "i-spark", T("איך רינה מתנהגת", "How Rina behaves"), T("שפה, של מי הטאבלט, היי רינה, יוזמת, כפתורים, אימייל", "Language, owner, Hey Rina, proactive, buttons, email"))}
     ${row("account", "i-key", T("קוד וגישה", "Code & access"), T("קישור אישי, החלפת קוד, יציאה", "Personal link, change code, sign out"))}
     ${asAdmin() ? row("adoption", "i-spark", T("שימוש והטמעה (Nirdi)", "Adoption (Nirdi)"), T("כמה ואיך משתמשים ברינה, יום אחרי יום", "How much and how Rina is used, day by day")) : ""}
     ${asAdmin() ? row("tech", "i-key", T("טכני (Nirdi)", "Technical (Nirdi)"), T("רגישות, קולות, עלות, מצב הטאבלט", "Sensitivity, voices, cost, tablet status")) : ""}
