@@ -275,3 +275,5 @@ a.staff:hover{text-decoration:underline;background:none}
 img.rmedia,video.rmedia{object-fit:contain;background:#000}
 .btn:disabled{opacity:.6;cursor:default}
 @media (max-width:520px){.rrow{flex-wrap:wrap}.rrow .nm{flex-basis:100%}}
+.reply{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--sage2);font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.reply small{display:block;color:var(--soft)}
