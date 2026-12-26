@@ -884,6 +884,17 @@ const HOLIDAYS = [
   ["independence", "יום העצמאות", "ירושלים של זהב, הבאנו שלום עליכם, אנחנו שנינו מאותו הכפר, שיר לשלום", "Israel Independence Day", "Israeli songs, Jerusalem of Gold"],
   ["shavuot", "שבועות", "סלינו על כתפינו, ביכורים", "Shavuot", "Shavuot songs"],
 ];
+// A Finnish tablet (server says calendar "fi"): Finnish holidays instead, and no Shabbat.
+const HOLIDAYS_FI = [
+  ["fi_new_year", "ראש השנה האזרחית", "uudenvuoden musiikkia, Strauss uudenvuodenkonsertti", "New Year", "uudenvuoden musiikkia, Strauss uudenvuodenkonsertti"],
+  ["fi_easter", "פסחא", "pääsiäisvirret, pääsiäisen musiikkia", "Easter (pääsiäinen)", "pääsiäisvirret, pääsiäisen musiikkia"],
+  ["fi_vappu", "ואפו (1 במאי)", "vappulaulut, Gaudeamus igitur", "Vappu (May Day)", "vappulaulut, Gaudeamus igitur"],
+  ["fi_mothers_day", "יום האם", "äitienpäivän laulut", "Mother's Day (äitienpäivä)", "äitienpäivän laulut"],
+  ["fi_juhannus", "חג אמצע הקיץ", "juhannuslaulut, Juhannustanssit", "Midsummer (juhannus)", "juhannuslaulut, Juhannustanssit"],
+  ["fi_fathers_day", "יום האב", "isänpäivän laulut", "Father's Day (isänpäivä)", "isänpäivän laulut"],
+  ["fi_independence", "יום העצמאות של פינלנד", "Finlandia Sibelius, Maamme, Sillanpään marssilaulu", "Independence Day (itsenäisyyspäivä)", "Finlandia Sibelius, Maamme, Sillanpään marssilaulu"],
+  ["fi_christmas", "חג המולד", "joululaulut, Sylvian joululaulu, Varpunen jouluaamuna, Joulupuu on rakennettu", "Christmas (joulu)", "joululaulut, Sylvian joululaulu, Varpunen jouluaamuna, Joulupuu on rakennettu"],
+];
 const DAYS = () => (EN ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"]);
 const MONTHS = () => (EN ? ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
   : ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"]);
@@ -897,17 +908,22 @@ async function vSchedule(v) {
   let r;
   try { r = await loadEvents(); } catch { $("#list", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
   const dates = Object.fromEntries((r.holidays || []).map((h) => [h.key, h.date]));
+  const fiCal = r.calendar === "fi";
+  const HOL = fiCal ? HOLIDAYS_FI : HOLIDAYS;
   // Working copy: every holiday + Shabbat always present (off by default), like the old page.
   let ev = (r.events || []).map((e) => ({ ...e }));
-  for (const [key, , q, , qEn] of HOLIDAYS) if (!ev.find((e) => e.kind === "holiday" && e.holiday === key)) ev.push({ kind: "holiday", holiday: key, enabled: false, days_before: 7, at_time: "11:00", minutes: 15, query: EN ? qEn : q });
-  if (!ev.find((e) => e.kind === "shabbat")) ev.push({ kind: "shabbat", enabled: false, minutes: 30, query: SHABBAT_Q() });
+  // Holidays of the other calendar are not shown (and not saved) on this tablet.
+  ev = ev.filter((e) => e.kind !== "holiday" || HOL.some((h) => h[0] === e.holiday));
+  if (fiCal) ev = ev.filter((e) => e.kind !== "shabbat");
+  for (const [key, , q, , qEn] of HOL) if (!ev.find((e) => e.kind === "holiday" && e.holiday === key)) ev.push({ kind: "holiday", holiday: key, enabled: false, days_before: 7, at_time: "11:00", minutes: 15, query: EN ? qEn : q });
+  if (!fiCal && !ev.find((e) => e.kind === "shabbat")) ev.push({ kind: "shabbat", enabled: false, minutes: 30, query: SHABBAT_Q() });
   const markDirty = () => setDirty(T("התוכן האישי לא נשמר", "Personal content is not saved"), async () => {
     const bad = ev.find((e) => e.kind === "weekly" && (!e.name || !e.weekdays || !e.query)) || ev.find((e) => e.kind === "birthday" && (!e.name || !e.day));
     if (bad) { const e = new Error("check"); e.detail = bad.kind === "weekly" ? T("בכל תוכן קבוע צריך שם, ימים ומה לנגן.", "Each weekly item needs a name, days and what to play.") : T("בכל יום הולדת צריך שם, יום וחודש.", "Each birthday needs a name, a day and a month."); throw e; }
     const res = await eventsApi({ mode: "save", events: ev, lang: T("he", "en") });
     delete S.data.events; if (res.events) S.data.events = { ...r, events: res.events };
   });
-  const hName = (key) => { const h = HOLIDAYS.find((x) => x[0] === key); return h ? (EN ? h[3] : h[1]) : key; };
+  const hName = (key) => { const h = HOL.find((x) => x[0] === key); return h ? (EN ? h[3] : h[1]) : key; };
   const draw = () => {
     const sec = (title, items) => items.length ? `<div class="sec">${title}</div>` + items.join("") : "";
     const row = (e, i, whenBig, whenSmall, title, sub) => `<div class="ev ${e.enabled === false ? "off" : ""}" data-i="${i}"><div class="when"><b>${esc(whenBig)}</b><small>${esc(whenSmall)}</small></div>
@@ -917,7 +933,7 @@ async function vSchedule(v) {
     const sh = ev.filter((e) => e.kind === "shabbat").map((e) => row(e, idx(e), String(e.minutes || 30), T("דק׳ לפני", "min before"), T("שירי שבת", "Shabbat songs"), T("לפני הדלקת נרות · ", "Before candle lighting · ") + (e.query || "")));
     const hol = ev.filter((e) => e.kind === "holiday").map((e) => row(e, idx(e), String(e.days_before ?? 7), T("ימים לפני", "days before"), hName(e.holiday), `${dates[e.holiday] ? fmtDate(dates[e.holiday]) + " · " : ""}${e.at_time || ""} · ${e.minutes || 15} ${T("דק׳", "min")}`));
     const bd = ev.filter((e) => e.kind === "birthday").map((e) => { const [mm, dd] = String(e.day || "").split("-"); return row(e, idx(e), dd && mm ? `${+dd}.${+mm}` : "?", e.year ? String(e.year) : "", e.name || "", `${e.query || ""} · ${e.at_time || ""}`); });
-    $("#list", v).innerHTML = sec(T("כל שבוע", "Every week"), weekly) + sec(T("שבת וחגים", "Shabbat & holidays"), [...sh, ...hol]) + sec(T("ימי הולדת", "Birthdays"), bd) || `<div class="empty">—</div>`;
+    $("#list", v).innerHTML = sec(T("כל שבוע", "Every week"), weekly) + sec(fiCal ? T("חגים", "Holidays") : T("שבת וחגים", "Shabbat & holidays"), [...sh, ...hol]) + sec(T("ימי הולדת", "Birthdays"), bd) || `<div class="empty">—</div>`;
     $$("[data-on]", v).forEach((c) => { c.onclick = (e) => e.stopPropagation(); c.onchange = () => { ev[+c.dataset.on].enabled = c.checked; draw(); markDirty(); }; });
     $$(".ev", v).forEach((el) => el.onclick = (e) => { if (!e.target.closest(".tg")) edit(+el.dataset.i); });
   };
@@ -1067,7 +1083,7 @@ async function vRina(v) {
   const drawBasics = () => {
     const people = (bs.people || []).filter((p) => p && p.name && p.name !== bs.owner_name);
     $("#basics", v).innerHTML = `<h2>${T("בסיס", "Basics")}</h2><p class="lead">${T("עד היום הוגדרו בטאבלט עצמו. עכשיו רק כאן.", "These used to be set on the tablet itself. Now only here.")}</p>
-      <div class="row2"><div class="field"><label for="bLang">${T("השפה של רינה", "Rina's language")}</label><select id="bLang"><option value="he" ${bs.language !== "en" ? "selected" : ""}>עברית</option><option value="en" ${bs.language === "en" ? "selected" : ""}>English</option></select></div>
+      <div class="row2"><div class="field"><label for="bLang">${T("השפה של רינה", "Rina's language")}</label><select id="bLang"><option value="he" ${bs.language !== "en" && bs.language !== "fi" ? "selected" : ""}>עברית</option><option value="en" ${bs.language === "en" ? "selected" : ""}>English</option><option value="fi" ${bs.language === "fi" ? "selected" : ""}>Suomi (Finnish)</option></select></div>
         <div class="field"><label for="bShop">${T("רשימת הקניות נשלחת אל", "Shopping list goes to")}</label><input id="bShop" list="bShopL" value="${esc(bs.shopping_to)}" placeholder="${T("למשל: אייל או אורנה", "e.g. Noah or Ruth")}"><datalist id="bShopL">${contacts.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist></div></div>
       <div class="row2"><div class="field"><label for="bOwner">${T("של מי הטאבלט", "Whose tablet is this")}</label><input id="bOwner" value="${esc(bs.owner_name)}"></div>
         <div class="field"><label for="bG">${T("איך לפנות אליו/אליה", "How to address them")}</label><select id="bG"><option value="" ${!bs.owner_gender ? "selected" : ""}>${T("רינה תשאל", "Rina will ask")}</option><option value="f" ${bs.owner_gender === "f" ? "selected" : ""}>${T("לשון נקבה", "Female forms")}</option><option value="m" ${bs.owner_gender === "m" ? "selected" : ""}>${T("לשון זכר", "Male forms")}</option></select></div></div>
