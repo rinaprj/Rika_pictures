@@ -303,7 +303,8 @@ async function consoleLogin(body) {
 function consoleSignedIn(j) {
   S.admin = j.token; S.adminEmail = j.email; S.adminRole = j.role || "";
   store.set("nirdi-admin", j.token); store.set("nirdi-admin-email", j.email); store.set("nirdi-admin-role", S.adminRole);
-  location.hash = "#tablets"; route();
+  if (!["#requests", "#words", "#staff"].includes(location.hash)) location.hash = "#tablets";   // a saved link opens its page
+  route();
 }
 // First sign-in with a temporary password, or "change my password" later (then the old one is typed here).
 function vChangePassword(email, oldPassword, first) {
@@ -378,38 +379,195 @@ async function vStaff() {
   };
 }
 
-// Nirdi list: bugs and requests that people told Rina, from every tablet. Staff mark them handled.
+// Files staff attach to a report. The browser's own type is often empty or odd (WhatsApp, iPhone), so
+// anything the server doesn't take is looked up by the file's ending.
+const REPORT_MIMES = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", "3gp": "video/3gpp", mkv: "video/x-matroska",
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif",
+  mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", opus: "audio/ogg", oga: "audio/ogg", wav: "audio/wav", amr: "audio/amr" };
+const REPORT_MAX = 500 * 1024 * 1024, REPORT_MAX_FILES = 10;
+function reportMime(f) {
+  const t = (f.type || "").toLowerCase().split(";")[0];
+  return Object.values(REPORT_MIMES).includes(t) || t === "audio/webm" ? t : REPORT_MIMES[(f.name.split(".").pop() || "").toLowerCase()] || "";
+}
+const fileSize = (n) => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+function reportError(m) {
+  return m === "bad_type" ? T("אפשר לצרף רק סרטון, תמונה או הקלטה.", "Only a video, photo or recording can be attached.")
+    : m === "too_big" ? T("הקובץ גדול מ־500 מגה. אפשר לחתוך אותו או לצלם קצר יותר.", "The file is over 500 MB. Trim it or film a shorter one.")
+    : m === "too_many" ? T("עד 10 קבצים לדיווח אחד.", "Up to 10 files per report.")
+    : m === "empty" ? T("הקובץ ריק.", "The file is empty.")
+    : T("ההעלאה נקטעה.", "The upload was cut off.");
+}
+function putPart(url, blob, mime, onProgress) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();   // fetch can't report upload progress
+    x.open("PUT", new URL(url, SERVER).href);
+    x.setRequestHeader("content-type", mime); x.setRequestHeader("x-upsert", "true");
+    x.upload.onprogress = (e) => onProgress(e.loaded);
+    x.onload = () => (x.status >= 200 && x.status < 300 ? res() : rej(new Error("http_" + x.status)));
+    x.onerror = x.onabort = () => rej(new Error("net"));
+    x.send(blob);
+  });
+}
+/** Uploads one file to a report, in parts, retrying a part up to 3 times. onProgress gets 0..1. */
+async function uploadReportFile(id, file, onProgress) {
+  const mime = reportMime(file);
+  const a = await consoleApi({ mode: "report_attach", id, name: file.name, mime, size: file.size });
+  for (let i = 0; i < a.urls.length; i++) {
+    const from = i * a.part_size, blob = file.slice(from, from + a.part_size, mime);
+    for (let n = 1; ; n++) {
+      try { await putPart(a.urls[i], blob, mime, (b) => onProgress(Math.min(1, (from + b) / file.size))); break; }
+      catch (e) { if (n === 3) throw e; await new Promise((r) => setTimeout(r, n * 2000)); }
+    }
+  }
+  await consoleApi({ mode: "report_attached", file: a.file });
+}
+/** Opens an attached video, photo or recording. */
+async function openReportFile(f) {
+  let blobUrl = "";
+  sheet(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><h2 style="flex:1;min-width:0;font-size:17px;overflow-wrap:anywhere"><bdi>${esc(f.name)}</bdi></h2><button class="ibtn" data-close aria-label="${T("סגירה", "Close")}">${icon("i-x")}</button></div>
+    <div id="rfv" class="empty"><span class="spin"></span></div>`, async (box) => {
+    const v = $("#rfv", box);
+    try {
+      const g = await consoleApi({ mode: "report_file", file: f.id });
+      let src = new URL(g.urls[0], SERVER).href, dl = src + "&download=" + encodeURIComponent(g.name);
+      if (g.urls.length > 1) {   // a big video is stored in parts: put it back together here
+        const parts = [];
+        for (const u of g.urls) {
+          v.innerHTML = `<span class="spin"></span><div style="margin-top:8px">${T("טוען סרטון גדול", "Loading a big video")} · ${parts.length + 1}/${g.urls.length}</div>`;
+          const r = await fetch(new URL(u, SERVER)); if (!r.ok) throw new Error("http_" + r.status);
+          parts.push(await r.blob());
+          if (!v.isConnected) return;
+        }
+        src = dl = blobUrl = URL.createObjectURL(new Blob(parts, { type: g.mime }));
+      }
+      const kind = g.mime.split("/")[0];
+      const el = document.createElement(kind === "image" ? "img" : kind);
+      if (kind !== "image") { el.controls = true; el.playsInline = true; }
+      el.className = "rmedia";
+      const a = document.createElement("a"); a.className = "btn quiet block"; a.href = dl; a.download = g.name; a.textContent = T("הורדה", "Download");
+      const m = document.createElement("div"); m.className = "msg";
+      el.onerror = () => { el.remove(); m.textContent = T("הדפדפן הזה לא יודע להציג את הקובץ. אפשר להוריד אותו.", "This browser can't show the file. You can download it."); };
+      el.src = src;
+      v.className = ""; v.replaceChildren(el, m, a);
+    } catch { v.textContent = T("לא הצלחתי לטעון את הקובץ. נסו שוב.", "Couldn't load the file. Try again."); }
+  });
+  const gone = new MutationObserver(() => { if (!$("#rfv")) { gone.disconnect(); if (blobUrl) URL.revokeObjectURL(blobUrl); } });
+  gone.observe($("#sheetHost"), { childList: true });
+}
+
+// Nirdi list: bugs and requests. Staff write them here with videos; people also tell them to Rina on any tablet.
 async function vRequests() {
   $("#root").innerHTML = `<header class="top"><div class="in"><a class="brand" href="#tablets"><img src="nirdi-icon.svg" alt=""><div><b>Nirdi</b><small>${T("מסוף", "Console")} · ${esc(S.adminEmail)}</small></div></a><div class="sp"></div>
     <a class="pill" href="#tablets" style="text-decoration:none">${T("כל הטאבלטים", "All tablets")}</a><button class="pill" id="langBtn">${EN ? "עברית" : "English"}</button></div></header>
     <div class="wrap" style="display:block;max-width:820px"><div class="ph"><h1>${T("רשימת נירדי", "Nirdi list")}</h1>
-    <p>${T("תקלות ובקשות שאמרו לרינה בכל הטאבלטים (״רינה, תרשמי ברשימת נירדי ש…״). כל פריט מגיע לכאן מיד.", "Bugs and requests people told Rina on every tablet (“Rina, put on the Nirdi list that…”). Each item arrives here right away.")}</p></div>
+    <p>${T("תקלות ובקשות: מה שכותבים כאן, ומה שאמרו לרינה בטאבלטים (״רינה, תרשמי ברשימת נירדי ש…״).", "Bugs and requests: what you write here, and what people told Rina on the tablets (“Rina, put on the Nirdi list that…”).")}</p></div>
+    <form class="card" id="rf"><h2>${T("דיווח חדש", "New report")}</h2>
+      <p class="lead">${T("מה עשיתם, מה רינה עשתה, ומתי בערך.", "What you did, what Rina did, and roughly when.")}</p>
+      <div class="field"><label for="rt">${T("מה קרה?", "What happened?")}</label><textarea id="rt" rows="4" maxlength="4000" dir="auto"></textarea></div>
+      <div class="field"><label for="rd">${T("באיזה טאבלט?", "Which tablet?")}</label><select id="rd"><option value="">${T("לא קשור לטאבלט מסוים", "Not about one tablet")}</option></select></div>
+      <div id="rfiles"></div>
+      <input type="file" id="rfi" accept="video/*,image/*,audio/*" multiple hidden>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn quiet" type="button" id="rfa">${icon("i-camera")}${T("צירוף סרטון או תמונה", "Attach a video or photo")}</button><button class="btn coral" type="submit" id="rgo" style="flex:1 1 140px">${T("שליחה", "Send")}</button></div>
+      <div class="msg" id="rm" role="status"></div></form>
     <div class="card" style="padding:6px 20px" id="rl"><div class="empty"><span class="spin"></span></div></div>
+    <p class="lead" style="color:var(--muted);font-size:14px;margin:0 4px 16px">${T("רק צוות Nirdi רואה את הדף ואת הקבצים. קבצים נמחקים 30 יום אחרי שהפריט סומן ״טופל״; הטקסט נשאר.", "Only Nirdi staff see this page and its files. Files are deleted 30 days after an item is marked handled; the text stays.")}</p>
     <div class="card"><h2>${T("גם בוואטסאפ", "Also on WhatsApp")}</h2>
-      <p class="lead">${T("מספר וואטסאפ של צוות Nirdi. כל פריט חדש נשלח אליו גם מהוואטסאפ של הטאבלט. ריק = רק כאן.", "A Nirdi staff WhatsApp number. Each new item is also sent to it from the tablet's WhatsApp. Empty = only here.")}</p>
+      <p class="lead">${T("מספר וואטסאפ של צוות Nirdi. כל מה שאומרים לרינה נשלח אליו גם מהוואטסאפ של הטאבלט. ריק = רק כאן.", "A Nirdi staff WhatsApp number. What people tell Rina is also sent to it from the tablet's WhatsApp. Empty = only here.")}</p>
       <div class="row2"><div class="field"><label for="rw">${T("מספר עם קידומת מדינה", "Number with country code")}</label><input id="rw" dir="ltr" inputmode="tel" placeholder="972501234567"></div><div style="display:flex;align-items:flex-end"><button class="btn coral" id="rws">${T("שמירה", "Save")}</button></div></div>
       <div class="msg" id="rwm"></div></div></div>`;
   $("#langBtn").onclick = () => setLang(EN ? "he" : "en");
+  const here = $("#rf");   // a late answer must not draw into another page
   let r;
   const load = async () => {
-    try { r = await consoleApi({ mode: "requests" }); } catch { $("#rl").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
-    $("#rw").value = r.whatsapp || "";
-    const items = r.requests || [];
+    try { r = await consoleApi({ mode: "requests" }); } catch { if (here.isConnected) $("#rl").innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
+    if (!here.isConnected) return;
+    const sel = $("#rd");
+    if (sel.options.length === 1) {
+      for (const d of r.tablets || []) sel.add(new Option(d.name, d.id));
+      sel.value = store.get("nirdi-report-tablet"); if (sel.selectedIndex < 0) sel.value = "";
+      $("#rw").value = r.whatsapp || "";
+    }
+    const items = r.requests || [], all = new Map();
     const open = items.filter((x) => !x.done_at), done = items.filter((x) => x.done_at);
-    const row = (x) => `<div class="person"><div class="nm"><b>${esc(x.text)}</b><div class="chips"><span class="chip">${esc(x.tablet_name || "—")}</span>${x.by ? `<span class="chip">${esc(x.by)}</span>` : ""}<span class="chip">${esc(ago(x.at))}</span>${x.done_at ? `<span class="chip on">${T("טופל", "Handled")}${x.done_by ? " · " + esc(x.done_by) : ""}</span>` : ""}</div></div>
-      <button class="btn quiet" data-id="${x.id}" data-done="${x.done_at ? "0" : "1"}" style="min-height:40px;padding:6px 14px">${x.done_at ? T("לפתוח שוב", "Reopen") : T("טופל", "Handled")}</button></div>`;
+    const fileChip = (f) => {
+      all.set(f.id, f);
+      if (f.removed) return `<span class="chip"><bdi>${esc(f.name)}</bdi> · ${T("נמחק", "deleted")}</span>`;
+      if (!f.uploaded) return `<span class="chip bad"><bdi>${esc(f.name)}</bdi> · ${T("ההעלאה לא הסתיימה", "upload not finished")}</span>`;
+      const mine = f.by === S.adminEmail || S.adminRole === "owner";
+      return `<span class="rfile"><button type="button" data-open="${esc(f.id)}">${icon(f.mime.startsWith("image/") ? "i-photo" : f.mime.startsWith("audio/") ? "i-mic" : "i-play")}<bdi>${esc(f.name)}</bdi><small dir="ltr">${fileSize(f.size)}</small></button>${mine ? `<button type="button" data-del="${esc(f.id)}" aria-label="${T("מחיקת הקובץ", "Delete file")}">${icon("i-x")}</button>` : ""}</span>`;
+    };
+    // An upload that failed and then worked leaves its first try behind for a day: don't show it.
+    const shown = (x) => (x.files || []).filter((f) => f.uploaded || !x.files.some((g) => g.uploaded && g.name === f.name && g.size === f.size));
+    const row = (x) => `<div class="person rrow"><div class="nm"><b dir="auto">${esc(x.text)}</b>${shown(x).length ? `<div class="chips">${shown(x).map(fileChip).join("")}</div>` : ""}<div class="chips"><span class="chip">#${esc(x.id)}</span>${x.tablet_name ? `<span class="chip">${esc(x.tablet_name)}</span>` : ""}<span class="chip">${x.written ? esc(x.by) : T("נאמר לרינה", "Told to Rina") + (x.by ? " · " + esc(x.by) : "")}</span><span class="chip">${esc(ago(x.at))}</span>${x.done_at ? `<span class="chip on">${T("טופל", "Handled")}${x.done_by ? " · " + esc(x.done_by) : ""}</span>` : ""}</div></div>
+      <button class="btn quiet" data-id="${esc(x.id)}" data-done="${x.done_at ? "0" : "1"}" style="min-height:40px;padding:6px 14px">${x.done_at ? T("לפתוח שוב", "Reopen") : T("סימון כטופל", "Mark handled")}</button></div>`;
     $("#rl").innerHTML = (open.length ? open.map(row).join("") : `<div class="empty">${T("אין פריטים פתוחים.", "Nothing open.")}</div>`) +
       (done.length ? `<div class="sec" style="margin:14px 0 4px">${T("טופלו", "Handled")}</div>` + done.slice(0, 50).map(row).join("") : "");
-    $$("[data-id]").forEach((b) => b.onclick = async () => {
+    $$("[data-id]", $("#rl")).forEach((b) => b.onclick = async () => {
       try { await consoleApi({ mode: "request_done", id: Number(b.dataset.id), done: b.dataset.done === "1" }); await load(); } catch { toast(FAILED(), true); }
     });
+    $$("[data-open]").forEach((b) => b.onclick = () => openReportFile(all.get(b.dataset.open)));
+    $$("[data-del]").forEach((b) => b.onclick = async () => {
+      if (!(await confirmSheet(T("למחוק את הקובץ?", "Delete this file?"), all.get(b.dataset.del).name, T("מחיקה", "Delete"), true))) return;
+      try { await consoleApi({ mode: "report_file_delete", file: b.dataset.del }); await load(); } catch { toast(T("המחיקה נכשלה. נסו שוב.", "Couldn't delete. Try again."), true); }
+    });
   };
-  await load();
+
+  // ---- the form ----
+  let files = [], sent = 0, busy = false;   // sent = id of a report whose text is saved but some files are not
+  const msg = (cls, text) => { $("#rm").className = "msg " + cls; $("#rm").textContent = text; };
+  const mark = () => { S.dirty = busy || sent || files.length || $("#rt").value.trim() ? { label: "", save: async () => {} } : null; };   // asks before leaving
+  const drawFiles = () => {
+    $("#rfiles").innerHTML = files.map((f, i) => `<div class="upl"><div class="t"><bdi>${esc(f.file.name)}</bdi><small><span dir="ltr" style="unicode-bidi:isolate">${fileSize(f.file.size)}</span>${f.error ? ` · <span class="bad">${esc(f.error)}</span>` : ""}</small><div class="bar" ${f.on ? "" : "hidden"}><i style="width:${Math.round(f.p * 100)}%"></i></div></div>${busy ? "" : `<button type="button" class="ibtn" data-drop="${i}" aria-label="${T("הסרה", "Remove")}">${icon("i-x")}</button>`}</div>`).join("");
+    $$("[data-drop]").forEach((b) => b.onclick = () => { files.splice(Number(b.dataset.drop), 1); if (sent && !files.length) finish(); else { drawFiles(); mark(); } });
+  };
+  const lock = (on) => {
+    busy = on;
+    $("#rfa").disabled = on; $("#rgo").disabled = on; $("#rt").disabled = $("#rd").disabled = on || !!sent;
+    $("#rgo").innerHTML = on ? `<span class="spin"></span>` : sent ? T("ניסיון נוסף", "Try again") : T("שליחה", "Send");
+  };
+  const finish = () => { files = []; sent = 0; $("#rt").value = ""; lock(false); drawFiles(); mark(); };
+  $("#rt").oninput = mark;
+  $("#rfa").onclick = () => $("#rfi").click();
+  $("#rfi").onchange = (e) => {
+    msg("", "");
+    for (const file of e.target.files) {
+      const why = !reportMime(file) ? "bad_type" : !file.size ? "empty" : file.size > REPORT_MAX ? "too_big" : files.length >= REPORT_MAX_FILES ? "too_many" : "";
+      if (why) msg("err", `${file.name}: ${reportError(why)}`); else files.push({ file, p: 0 });
+    }
+    e.target.value = ""; drawFiles(); mark();
+  };
+  here.onsubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const text = $("#rt").value.trim();
+    if (!text) { msg("err", T("כתבו במשפט אחד מה קרה.", "Write in a sentence what happened.")); $("#rt").focus(); return; }
+    lock(true); mark(); msg("", "");
+    if (!sent) {
+      try { sent = (await consoleApi({ mode: "report_add", text, tablet: $("#rd").value })).id; store.set("nirdi-report-tablet", $("#rd").value); }
+      catch { if (here.isConnected) { lock(false); msg("err", T("השליחה נכשלה. הטקסט עדיין כאן, נסו שוב.", "Sending failed. Your text is still here, try again.")); } return; }
+    }
+    if (files.length) msg("", T("מעלה. השאירו את הדף פתוח עד הסוף.", "Uploading. Keep this page open until it's done."));
+    for (const f of [...files]) {
+      f.on = true; f.p = 0; f.error = ""; drawFiles();
+      try {
+        await uploadReportFile(sent, f.file, (p) => { f.p = p; const bar = $$("#rfiles .bar i")[files.indexOf(f)]; if (bar) bar.style.width = Math.round(p * 100) + "%"; });
+        files.splice(files.indexOf(f), 1);
+      } catch (err) { f.on = false; f.error = reportError(err.message); }
+      if (!here.isConnected) return;
+      drawFiles();
+    }
+    const left = files.length;
+    if (left) { lock(false); drawFiles(); mark(); msg("err", T("הטקסט נשמר, אבל לא כל הקבצים עלו. בדקו את החיבור ולחצו ״ניסיון נוסף״, או הסירו אותם.", "Your text is saved, but not every file went up. Check the connection and press “Try again”, or remove them.")); }
+    else { finish(); msg("ok", T("נשלח, תודה.", "Sent, thank you.")); }
+    await load();
+  };
+
   $("#rws").onclick = async () => {
     const m = $("#rwm");
     try { const x = await consoleApi({ mode: "nirdi_whatsapp", whatsapp: $("#rw").value }); $("#rw").value = x.whatsapp || ""; m.className = "msg ok"; m.textContent = T("נשמר. הטאבלטים יקבלו את זה תוך כמה דקות.", "Saved. Tablets get it within a few minutes."); }
     catch (err) { m.className = "msg err"; m.textContent = err.message === "bad_phone" ? T("מספר לא תקין.", "Invalid number.") : FAILED(); }
   };
+  await load();
 }
 
 function signOutAdmin(expired) {
@@ -429,7 +587,7 @@ async function vTablets() {
     <div class="card" style="padding:6px 20px" id="list"><div class="empty"><span class="spin"></span></div></div>
     <div class="sec">${T("לכל הטאבלטים", "For all tablets")}</div>
     <div class="card" style="padding:6px 20px">
-      <a class="sw" href="#requests" style="text-decoration:none;align-items:center;border-top:0">${icon("i-spark")}<div class="t"><b>${T("רשימת נירדי: תקלות ובקשות", "Nirdi list: bugs and requests")}</b><span>${T("מה שאמרו לרינה בכל הטאבלטים, לטיפול הצוות", "What people told Rina on every tablet, for the team to handle")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
+      <a class="sw" href="#requests" style="text-decoration:none;align-items:center;border-top:0">${icon("i-spark")}<div class="t"><b>${T("רשימת נירדי: תקלות ובקשות", "Nirdi list: bugs and requests")}</b><span>${T("כאן כותבים מה לא עבד ומצרפים סרטון. גם מה שאמרו לרינה בכל הטאבלטים.", "Write what didn't work and attach a video. Also what people told Rina on every tablet.")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
       <a class="sw" href="#words" style="text-decoration:none;align-items:center">${icon("i-spark")}<div class="t"><b>${T("הגייה של שמות ומילים", "How names and words are pronounced")}</b><span>${T("רשימה אחת לכל הטאבלטים, רק לצוות. הוספה, תיקון, מחיקה והיסטוריה.", "One list for every tablet, staff only. Add, fix, delete, history.")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
       <a class="sw" href="#staff" style="text-decoration:none;align-items:center">${icon("i-people")}<div class="t"><b>${T("צוות Nirdi", "Nirdi staff")}</b><span>${T("מי יכול להיכנס למסוף", "Who can sign in to the console")}</span></div>${icon("i-chev", 'style="color:var(--muted)' + (EN ? ";transform:scaleX(-1)" : "") + '"')}</a>
     </div></div>`;
