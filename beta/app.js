@@ -800,13 +800,45 @@ function weekStats(log) {
   const slots = {}; for (const l of log) { const k = new Date(l.at).toDateString() + l.slot; if (slots[k] !== "taken") slots[k] = l.status; }
   const v = Object.values(slots); return { total: v.length, taken: v.filter((x) => x === "taken").length };
 }
+/** Reminders, the round button and the family alert. Each change is saved at once, apart from the list's own Save. */
+async function medSettings(v) {
+  const box = $("#medSet", v);
+  let r, contacts;
+  try { [r, contacts] = await Promise.all([eventsApi({ mode: "meds_settings_get" }), loadContacts()]); }
+  catch { box.innerHTML = `<div class="empty">${T("לא הצלחתי לטעון את ההגדרות.", "Couldn't load the settings.")}</div>`; return; }
+  // Nothing saved yet: what the tablet does by default.
+  let s = r.settings || { remind: true, button: !!r.proactive, alert: !!r.proactive, notify: "" };
+  let msg = "";
+  const draw = () => {
+    const names = [...new Set([s.notify, ...contacts.map((c) => c.name)])].filter(Boolean);
+    const sw = (key, title, text, off) => `<div class="sw"><div class="t"><b>${title}</b><span>${text}</span></div>${toggle(`data-ms="${key}" aria-label="${title}" ${off ? "disabled" : ""}`, s[key] && !off)}</div>`;
+    const noWay = !s.remind && !s.button;
+    box.innerHTML = `<h2>${T("איך מוודאים שהתרופה נלקחה", "Making sure they were taken")}</h2><p class="lead">${T("עובד בכל מצב של רינה, גם כשהיא רק עונה.", "Works in every mode, also when Rina only answers.")}</p>
+      ${sw("remind", T("תזכורת בקול", "Spoken reminders"), T("בשעת התרופה, ועוד פעמיים בהפרש של רבע שעה אם לא אושר", "At the time, and twice more 15 minutes apart if not confirmed"))}
+      ${sw("button", T("כפתור עגול ״לקחתי״ על המסך", "Round \"I took it\" button on the screen"), T("מופיע חצי שעה לפני הזמן. אחרי לחיצה הופך ל״✓ נלקחו ב-8:05״", "Shows half an hour before the time. After a press it turns into \"✓ Taken at 8:05\""))}
+      ${sw("alert", T("הודעה למשפחה כשלא אושר", "Tell the family when not confirmed"), noWay ? T("צריך תזכורת או כפתור כדי שיהיה איך לאשר", "Needs reminders or the button, so there is a way to confirm") : T("וואטסאפ כחצי שעה אחרי הזמן. אם אושר אחר כך, מגיע עדכון. נשלח מהטאבלט, אז הוא צריך להיות דלוק ומחובר", "A WhatsApp about half an hour after the time, and an update if it's confirmed later. Sent by the tablet, so it must be on and online"), noWay)}
+      ${s.alert && !noWay ? `<div class="field" style="margin-top:10px"><label for="msTo">${T("למי לשלוח", "Send to")}</label><select id="msTo"><option value="" ${s.notify ? "" : "selected"}>${T("מי שמקבל את שאר ההודעות למשפחה", "Whoever gets the other family messages")}</option>${names.map((n) => `<option value="${esc(n)}" ${n === s.notify ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>` : ""}
+      <div class="msg" role="status" style="margin-top:8px">${msg}</div>`;
+    $$("[data-ms]", box).forEach((c) => c.onchange = () => save({ [c.dataset.ms]: c.checked }));
+    const to = $("#msTo", box); if (to) to.onchange = () => save({ notify: to.value });
+  };
+  const save = async (change) => {
+    const before = s; s = { ...s, ...change }; msg = T("שומר…", "Saving…"); draw();
+    try { s = (await eventsApi({ mode: "meds_settings_save", settings: s, by: S.name })).settings; msg = T("נשמר. מגיע לטאבלט תוך כמה דקות.", "Saved. Reaches the tablet within a few minutes."); }
+    catch { s = before; msg = T("לא נשמר. נסו שוב.", "Not saved. Try again."); }
+    draw();
+  };
+  draw();
+}
 async function vMeds(v) {
   v.innerHTML = `<div class="ph"><div class="row"><h1>${T("תרופות", "Medications")}</h1><label class="btn ghost" for="mp">${icon("i-camera")}${T("צילום רשימה מקופת החולים", "Photograph the medication list")}</label></div>
-    <p>${T("רינה מזכירה בשעות שנקבעו כאן ושואלת אם התרופה נלקחה.", "Rina reminds at the times set here and asks whether it was taken.")}</p></div>
+    <p>${T("רשימת התרופות, השעות, ואיך רינה מוודאת שהן נלקחו.", "The medicines, their times, and how Rina checks that they were taken.")}</p></div>
     <input id="mp" type="file" accept="image/*" capture="environment" hidden>
     <div class="msg" id="readMsg" style="margin:-6px 0 10px"></div>
     <div class="grid2"><div class="card" id="listCard"><div class="empty"><span class="spin"></span></div></div>
-    <div class="card"><h2>${T("השבוע האחרון", "Last 7 days")}</h2><p class="lead">${T("האם אושר שהתרופה נלקחה, לפי תזכורת.", "Whether each reminder was confirmed as taken.")}</p><div id="week"></div></div></div>`;
+    <div class="card"><h2>${T("השבוע האחרון", "Last 7 days")}</h2><p class="lead">${T("האם אושר שהתרופה נלקחה, לפי תזכורת.", "Whether each reminder was confirmed as taken.")}</p><div id="week"></div></div></div>
+    <div class="card" id="medSet"></div>`;
+  medSettings(v);
   let m;
   try { m = await loadMeds(); } catch { $("#listCard", v).innerHTML = `<div class="empty">${T("לא הצלחתי לטעון.", "Couldn't load.")}</div>`; return; }
   const meds = m.meds || [];
@@ -987,7 +1019,7 @@ async function vSchedule(v) {
 // ======================================================================
 // How Rina behaves (talk mode + big buttons)
 // ======================================================================
-const TALK_DEFAULTS = { mode: "responsive", topics: { morning: true, calendar: true, whatsapp: true, weather: true, quiet_check: true, meds_alert: true, summary: false },
+const TALK_DEFAULTS = { mode: "responsive", topics: { morning: true, calendar: true, whatsapp: true, weather: true, quiet_check: true, summary: false },
   max_per_day: 4, quiet_from: "14:00", quiet_to: "16:00", ask_first: true, notify: "", check_by: "11:00", summary_at: "20:00" };
 const BTN_COLORS = ["#2E7D32", "#1565C0", "#EF6C00", "#C62828"];
 const BTN_ACTIONS = () => [["talk", T("לדבר עם רינה", "Talk to Rina"), "i-mic"], ["call", T("להתקשר ל…", "Call…"), "i-phone"], ["music", T("מוזיקה (שוב לחיצה עוצרת)", "Music (press again to stop)"), "i-music"],
@@ -1020,11 +1052,10 @@ async function vRina(v) {
     ["whatsapp", T("הודעה ממשפחה שלא נקראה", "Unread family message"), T("אחרי יותר משעה", "After more than an hour")],
     ["weather", T("אזהרות מזג אוויר", "Weather warnings"), T("חום, גשם חזק, סערה", "Heat, heavy rain, storm")],
     ["quiet_check", T("בוקר שקט", "Quiet morning"), T("אם עד השעה שנקבעה אף אחד לא דיבר איתה, היא שואלת אם הכל בסדר. אין תשובה פעמיים? וואטסאפ למשפחה.", "If nobody spoke with her by the set time, she asks if all is well. No answer twice? The family gets a WhatsApp.")],
-    ["meds_alert", T("תרופה שלא אושרה", "Medicine not confirmed"), T("אם אחרי שתי תזכורות לא אושר שהתרופה נלקחה, המשפחה מקבלת וואטסאפ. אם היא מאושרת אחר כך, מגיע עדכון.", "If a medicine isn't confirmed as taken after two reminders, the family gets a WhatsApp. If it's confirmed later, an update follows.")],
     ["summary", T("סיכום יומי למשפחה", "Daily summary to family"), T("בוואטסאפ, בשעה שנקבעה (היא לא שומעת כלום)", "On WhatsApp at the set time (she hears nothing)")]];
   const drawTalk = () => {
     const pro = t.mode === "proactive", brief = t.mode === "brief";
-    $("#talk", v).innerHTML = `<h2>${T("איך ומתי רינה מדברת", "How and when Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה. במצב יוזמת יש גם כפתור עגול ״לקחתי״ על המסך, מחצי שעה לפני הזמן.", "Medication reminders and holiday music work either way. In proactive mode there is also a round \"I took it\" button on the screen, from half an hour before the time.")}</p>
+    $("#talk", v).innerHTML = `<h2>${T("איך ומתי רינה מדברת", "How and when Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה (תרופות מגדירים בדף התרופות).", "Medication reminders and holiday music work either way (medications are set on the Medications page).")}</p>
       <div class="modes three"><button class="mode ${pro || brief ? "" : "on"}" data-mode="responsive" aria-pressed="${!pro && !brief}">${icon("i-ear")}<b>${T("רק עונה", "Responsive")}</b><span>${T("מדברת רק כשפונים אליה, בחום, כמו חברה", "Speaks only when spoken to, warm like a friend")}</span></button>
       <button class="mode ${brief ? "on" : ""}" data-mode="brief" aria-pressed="${brief}">${icon("i-chat")}<b>${T("קצרה ועניינית", "Short and to the point")}</b><span>${T("מדברת רק כשפונים אליה. תשובות קצרות, ישר לעניין", "Speaks only when spoken to. Brief answers, straight to the point")}</span></button>
       <button class="mode ${pro ? "on" : ""}" data-mode="proactive" aria-pressed="${pro}">${icon("i-spark")}<b>${T("יוזמת", "Proactive")}</b><span>${T("גם פונה בעצמה כשיש משהו חשוב", "Also speaks up when something matters")}</span></button></div>
