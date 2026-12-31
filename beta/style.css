@@ -171,6 +171,9 @@ details.help summary::-webkit-details-marker{display:none}
 .mode{border:1.5px solid var(--line);border-radius:16px;padding:16px;text-align:start;background:#fff}
 .mode b{display:block;font-size:17px;margin:6px 0 2px}
 .mode span{color:var(--muted);font-size:14px}
+.modes .mode.soon{grid-column:1/-1;border-style:dashed;background:transparent;cursor:default}
+.mode.soon b{color:var(--muted)}
+.tbd{font-style:normal;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:99px;padding:2px 9px;margin-inline-start:6px;white-space:nowrap}
 .mode.on{border-color:var(--plum);box-shadow:0 0 0 3px var(--apricot2)}
 .keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 4px}
 .key{border-radius:16px;color:#fff;padding:14px 10px;text-align:center;font-weight:700;font-size:15px;min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:0}
