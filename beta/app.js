@@ -979,7 +979,7 @@ async function vSchedule(v) {
 // ======================================================================
 // How Rina behaves (talk mode + big buttons)
 // ======================================================================
-const TALK_DEFAULTS = { mode: "responsive", topics: { morning: true, calendar: true, whatsapp: true, weather: true, quiet_check: true, summary: false },
+const TALK_DEFAULTS = { mode: "responsive", topics: { morning: true, calendar: true, whatsapp: true, weather: true, quiet_check: true, meds_alert: true, summary: false },
   max_per_day: 4, quiet_from: "14:00", quiet_to: "16:00", ask_first: true, notify: "", check_by: "11:00", summary_at: "20:00" };
 const BTN_COLORS = ["#2E7D32", "#1565C0", "#EF6C00", "#C62828"];
 const BTN_ACTIONS = () => [["talk", T("לדבר עם רינה", "Talk to Rina"), "i-mic"], ["call", T("להתקשר ל…", "Call…"), "i-phone"], ["music", T("מוזיקה (שוב לחיצה עוצרת)", "Music (press again to stop)"), "i-music"],
@@ -1012,10 +1012,11 @@ async function vRina(v) {
     ["whatsapp", T("הודעה ממשפחה שלא נקראה", "Unread family message"), T("אחרי יותר משעה", "After more than an hour")],
     ["weather", T("אזהרות מזג אוויר", "Weather warnings"), T("חום, גשם חזק, סערה", "Heat, heavy rain, storm")],
     ["quiet_check", T("בוקר שקט", "Quiet morning"), T("אם עד השעה שנקבעה אף אחד לא דיבר איתה, היא שואלת אם הכל בסדר. אין תשובה פעמיים? וואטסאפ למשפחה.", "If nobody spoke with her by the set time, she asks if all is well. No answer twice? The family gets a WhatsApp.")],
+    ["meds_alert", T("תרופה שלא אושרה", "Medicine not confirmed"), T("אם אחרי שתי תזכורות לא אושר שהתרופה נלקחה, המשפחה מקבלת וואטסאפ. אם היא מאושרת אחר כך, מגיע עדכון.", "If a medicine isn't confirmed as taken after two reminders, the family gets a WhatsApp. If it's confirmed later, an update follows.")],
     ["summary", T("סיכום יומי למשפחה", "Daily summary to family"), T("בוואטסאפ, בשעה שנקבעה (היא לא שומעת כלום)", "On WhatsApp at the set time (she hears nothing)")]];
   const drawTalk = () => {
     const pro = t.mode === "proactive", brief = t.mode === "brief";
-    $("#talk", v).innerHTML = `<h2>${T("איך ומתי רינה מדברת", "How and when Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה.", "Medication reminders and holiday music work either way.")}</p>
+    $("#talk", v).innerHTML = `<h2>${T("איך ומתי רינה מדברת", "How and when Rina speaks")}</h2><p class="lead">${T("תזכורות תרופות ומוזיקת חגים עובדות בכל מקרה. במצב יוזמת יש גם כפתור עגול ״לקחתי״ על המסך, מחצי שעה לפני הזמן.", "Medication reminders and holiday music work either way. In proactive mode there is also a round \"I took it\" button on the screen, from half an hour before the time.")}</p>
       <div class="modes three"><button class="mode ${pro || brief ? "" : "on"}" data-mode="responsive" aria-pressed="${!pro && !brief}">${icon("i-ear")}<b>${T("רק עונה", "Responsive")}</b><span>${T("מדברת רק כשפונים אליה, בחום, כמו חברה", "Speaks only when spoken to, warm like a friend")}</span></button>
       <button class="mode ${brief ? "on" : ""}" data-mode="brief" aria-pressed="${brief}">${icon("i-chat")}<b>${T("קצרה ועניינית", "Short and to the point")}</b><span>${T("מדברת רק כשפונים אליה. תשובות קצרות, ישר לעניין", "Speaks only when spoken to. Brief answers, straight to the point")}</span></button>
       <button class="mode ${pro ? "on" : ""}" data-mode="proactive" aria-pressed="${pro}">${icon("i-spark")}<b>${T("יוזמת", "Proactive")}</b><span>${T("גם פונה בעצמה כשיש משהו חשוב", "Also speaks up when something matters")}</span></button></div>
