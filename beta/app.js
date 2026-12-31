@@ -82,10 +82,17 @@ async function consoleApi(body) {
 function toast(text, bad) {
   const d = document.createElement("div");
   d.className = "toast"; if (bad) d.style.background = "#b3261e";
-  d.textContent = text; document.body.append(d); setTimeout(() => d.remove(), 2600);
+  d.textContent = text; document.body.append(d); setTimeout(() => d.remove(), bad ? 6000 : 2600);
 }
 const SAVED = () => T("נשמר. הטאבלט יקבל את זה תוך כמה דקות.", "Saved. The tablet gets it within a few minutes.");
 const FAILED = () => T("השמירה נכשלה. נסו שוב.", "Saving failed. Try again.");
+// Why a save failed, as far as the page knows; the code at the end helps Nirdi find it.
+function whyFailed(err) {
+  const code = String(err?.message || "");
+  if (err instanceof TypeError) return T("השמירה נכשלה: אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.", "Saving failed: can't reach the server. Check the internet and try again.");
+  if (code === "wrong_code" || code === "no_code") return T("השמירה נכשלה: קוד המשפחה כבר לא בתוקף. היכנסו שוב.", "Saving failed: the family code is no longer valid. Sign in again.");
+  return T("השמירה נכשלה בגלל תקלה אצלנו, ולא בגלל מה שכתבתם. נסו שוב.", "Saving failed because of a problem on our side, not what you typed. Try again.") + (/^[a-z0-9_]{3,40}$/.test(code) ? ` (${code})` : "");
+}
 function sheet(html, onMount) {
   const host = $("#sheetHost");
   host.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="box">${html}</div></div>`;
@@ -111,7 +118,7 @@ function renderSaveBar() {
   if (S.dirty) $("#saveNow").onclick = async (e) => {
     const b = e.currentTarget; b.disabled = true; b.innerHTML = `<span class="spin"></span>`;
     try { await S.dirty.save(); S.dirty = null; renderSaveBar(); toast(SAVED()); }
-    catch (err) { b.disabled = false; b.textContent = T("שמירה", "Save"); toast(err.message === "check" ? err.detail : FAILED(), true); }
+    catch (err) { b.disabled = false; b.textContent = T("שמירה", "Save"); toast(err.message === "check" ? err.detail : whyFailed(err), true); }
   };
 }
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
@@ -811,6 +818,7 @@ async function vMeds(v) {
         : `<div class="empty">${T("עוד אין רשימה. צלמו את רשימת התרופות מקופת החולים, או ", "No list yet. Photograph the medication list, or ")}<button class="link" id="ed2">${T("הקלידו ידנית", "type it in")}</button>.</div>`}</div>
       ${f.length ? `<div class="find"><b>${T("כדאי לשאול את הרופא:", "Worth asking the doctor:")}</b>${f.map((x) => `<div style="margin-top:6px"><b style="color:var(--ink)">${esc((x.meds || []).join(" + "))}</b> · ${esc(x.note)}</div>`).join("")}
         <small style="color:var(--muted);display:block;margin-top:6px">${T("בדיקה אוטומטית לפי מידע כללי. לא מחליפה רופא או רוקח, ואין לשנות טיפול בלי להתייעץ.", "An automatic check from general information. Not a substitute for a doctor or pharmacist; don't change treatment without asking.")}</small></div>`
+        : meds.length && !m.checked_at ? `<p class="msg err" style="margin-top:12px">${T("הרשימה נשמרה, אבל בדיקת השילובים בין התרופות לא הושלמה. כדי לנסות שוב: עריכה, ואז שמירה.", "The list is saved, but the check of how the medicines go together didn't finish. To try again: Edit, then Save.")}</p>`
         : meds.length ? `<p class="lead" style="margin-top:12px">${T("בבדיקת השילובים לא נמצא משהו מיוחד.", "The combination check found nothing special.")}</p>` : ""}`;
     $("#ed", v).onclick = () => editor(meds);
     $("#ed2", v)?.addEventListener("click", () => editor([]));
