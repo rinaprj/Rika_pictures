@@ -149,6 +149,20 @@ function versionGap(t, official) {
   if (official.at && Date.now() - new Date(official.at).getTime() < 3600e3) return T("הגרסה יצאה עכשיו, הטאבלט אמור להתעדכן בקרוב", "The version just came out, the tablet should update soon");
   return T("העדכון עוד לא הותקן, והטאבלט לא דיווח למה. לבדוק אותו", "The update isn't installed yet and the tablet didn't say why. Check it");
 }
+// Tablet settings that are off and stop Rina from doing something, from the last check-in. Tablets on a
+// build without "setup" report only the first ones. A setting that wasn't reported is not listed.
+function setupGaps(t) {
+  const st = t.status || {}, su = st.setup || {};
+  return [
+    [su.mic, T("המיקרופון: רינה לא שומעת", "Microphone: Rina can't hear")],
+    [su.calls ?? st.wa_send_helper, T("לחיצה בוואטסאפ: אין שיחות, אין שליחת הודעות ואין ״רינה, עזרה״", "Pressing in WhatsApp: no calls, no sending and no \"Rina, help\"")],
+    [su.messages ?? st.whatsapp_listener, T("קריאת וואטסאפ: אין הודעות חדשות ואין מענה אוטומטי", "WhatsApp access: no new messages and no automatic answer")],
+    [su.calendar, T("היומן", "Calendar")],
+    [su.home ?? st.default_home, T("מסך הבית: אולי לא תחזור לבד אחרי כיבוי", "Home screen: may not come back by herself after power-off")],
+    [su.on_top ?? st.appear_on_top, T("הצגה מעל אפליקציות: אולי לא תחזור לבד אחרי כיבוי", "Appear on top: may not come back by herself after power-off")],
+    [su.updates, T("התקנת עדכונים לבד", "Installing updates by herself")],
+  ].filter(([ok]) => ok === false).map(([, text]) => text);
+}
 const displayName = () => S.info?.name || T("הטאבלט", "the tablet");
 
 // ---------- navigation ----------
@@ -609,12 +623,12 @@ async function vTablets() {
     const gaps = (j.tablets || []).filter((t) => versionGap(t, j.official)).length;
     $("#official").innerHTML = j.official ? `${T("הגרסה הרשמית", "Official version")}: <b>${esc(j.official.version)}</b> · ${gaps ? `<b style="color:#a8321a">${T(gaps === 1 ? "טאבלט אחד לא בגרסה הרשמית" : `${gaps} טאבלטים לא בגרסה הרשמית`, gaps === 1 ? "1 tablet isn't on it" : `${gaps} tablets aren't on it`)}</b>` : T("כל הטאבלטים מעודכנים", "All tablets are up to date")}` : "";
     $("#list").innerHTML = (j.tablets || []).map((t, i) => {
-      const h = health(t.last_seen), st = t.status || {}, gap = versionGap(t, j.official);
+      const h = health(t.last_seen), st = t.status || {}, gap = versionGap(t, j.official), off = t.active ? setupGaps(t) : [];
       return `<button class="tabletrow" data-id="${esc(t.id)}"><div class="av" style="background:${colors[i % colors.length]}">${esc((t.name || "?").trim()[0] || "?")}</div>
         <div class="nm" style="flex:1;min-width:0"><b style="display:block">${esc(t.name || T("ללא שם", "No name"))}</b>
         <span style="color:var(--muted);font-size:14px">${T("גרסה", "Version")} ${esc(t.app_version ?? "–")} · ${t.update_channel === "test" ? T("ערוץ בדיקה", "test channel") : T("ערוץ יציב", "stable channel")}${t.active ? "" : " · " + T("מושבת", "disabled")}</span>
         <div class="chips"><span class="chip ${h === "ok" ? "on" : "bad"}">${h === "ok" ? "●" : "○"} ${esc(ago(t.last_seen))}</span>${st.battery != null ? `<span class="chip">${T("סוללה", "Battery")} ${esc(st.battery)}%${st.charging ? " ⚡" : ""}</span>` : ""}${t.update_channel === "test" ? `<span class="chip test">${T("בדיקה", "Test")}</span>` : ""}${t.week ? `<span class="chip" title="${T("7 הימים האחרונים", "Last 7 days")}">${T("השבוע", "7 days")}: ${esc(t.week.conversations)} ${T("שיחות", "talks")} · ${esc(t.week.active_days)}/7 ${T("ימים", "days")}</span>` : ""}</div>
-        ${gap ? `<div class="vergap"><b>${T("לא בגרסה הרשמית", "Not on the official version")}:</b> ${esc(gap)}</div>` : ""}</div>
+        ${gap ? `<div class="vergap"><b>${T("לא בגרסה הרשמית", "Not on the official version")}:</b> ${esc(gap)}</div>` : ""}${off.length ? `<div class="vergap"><b>${T("כבוי בטאבלט", "Off on the tablet")}:</b> ${off.map(esc).join(" · ")}</div>` : ""}</div>
         ${icon("i-chev", 'style="color:var(--muted)' + (EN ? ';transform:scaleX(-1)' : '') + '"')}</button>`;
     }).join("") || `<div class="empty">${T("אין טאבלטים.", "No tablets.")}</div>`;
     $$(".tabletrow").forEach((b) => b.onclick = () => { S.tablet = b.dataset.id; store.set("nirdi-tablet", S.tablet); S.info = null; location.hash = "#home"; });
@@ -1187,7 +1201,7 @@ async function vTech(v) {
     const n = (x) => Number(x || 0).toLocaleString();
     $("#tk", v).innerHTML = `<h2>${T("מה שאפשר לשנות רק בטאבלט", "What can only be changed on the tablet")}</h2>
       <p class="lead">${T("אנדרואיד מאפשר את אלה רק בטאבלט עצמו (הגדרות הטאבלט: לחיצה ארוכה על השעון). כאן רואים אם הם תקינים.", "Android allows these only on the tablet itself (tablet settings: long-press the clock). Here you see if they're fine.")}</p>
-      <div class="chips">${ok(st.default_home, "רינה מסך הבית", "Rina is home screen")}${ok(st.appear_on_top, "הצגה מעל אפליקציות", "Appear on top")}${ok(st.whatsapp_listener, "קריאת וואטסאפ", "WhatsApp access")}${ok(st.wa_send_helper, "שליחת וואטסאפ", "WhatsApp sending")}${ok(!st.update_held, "אין עדכון תקוע", "No update stuck")}${st.buttons_taught != null ? ok(st.buttons_taught, "מקשי הקופסה לומדו", "Button box taught") : ""}</div>
+      <div class="chips">${ok(st.default_home, "רינה מסך הבית", "Rina is home screen")}${ok(st.appear_on_top, "הצגה מעל אפליקציות", "Appear on top")}${ok(st.whatsapp_listener, "קריאת וואטסאפ", "WhatsApp access")}${ok(st.wa_send_helper, "שליחת וואטסאפ", "WhatsApp sending")}${st.setup ? ok(st.setup.mic, "מיקרופון", "Microphone") + ok(st.setup.calendar, "יומן", "Calendar") + ok(st.setup.updates, "התקנת עדכונים", "Installing updates") : ""}${ok(!st.update_held, "אין עדכון תקוע", "No update stuck")}${st.buttons_taught != null ? ok(st.buttons_taught, "מקשי הקופסה לומדו", "Button box taught") : ""}</div>
       <div class="sec">${T("היי רינה", "Hey Rina")}</div>
       <div class="field"><label for="th">${T("רגישות (0.2 עד 0.99). גבוה = פחות התעוררויות בטעות, אולי תפספס לפעמים.", "Sensitivity (0.2 to 0.99). Higher = fewer false wakes, may miss some.")}</label>
         <div style="display:flex;gap:10px"><input id="th" type="number" step="0.01" min="0.2" max="0.99" dir="ltr" value="${esc(t.wake_threshold)}" style="max-width:140px"><button class="btn" id="thSave">${T("שמירה", "Save")}</button></div></div>
